@@ -306,7 +306,7 @@ export const ALL_PORTAL_TABS: { id: PortalTabId; label: string; shortLabel: stri
   { id: 'kecelakaan', label: 'Kecelakaan & TJ', shortLabel: 'Kecelakaan & TJ', group: 'Insiden' },
   { id: 'log_aktivitas', label: 'Log Aktivitas', shortLabel: 'Log Aktivitas', group: 'Sistem' },
   { id: 'hak_akses', label: 'Hak Akses', shortLabel: 'Hak Akses', group: 'Sistem' },
-  { id: 'backup_sync', label: 'Backup, Sync & Apps Script', shortLabel: 'Backup & Sync', group: 'Sistem' },
+  { id: 'backup_sync', label: 'Ekspor & Backup', shortLabel: 'Ekspor', group: 'Sistem' },
 ];
 
 export const ROLE_PRESETS: Record<

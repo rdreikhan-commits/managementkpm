@@ -664,49 +664,33 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       {scopeBanner}
       {/* Compact First-Time Setup Banner (Admin/Manager only) */}
       {(roleKey === 'SUPER_ADMIN' || roleKey === 'MANAGER_OPS') &&
-        (data.missingSheets.length > 0 || (data.kendaraan.length === 0 && data.supir.length === 0)) && (
+        data.kendaraan.length === 0 &&
+        data.supir.length === 0 && (
           <div className="rounded-[26px] bg-white p-5 shadow-sm border border-[#0B5ED7]/10 flex flex-col lg:flex-row lg:items-center justify-between gap-4 animate-kpm-enter">
             <div>
               <h2 className="text-sm font-extrabold text-[#0B1E45]">
-                {data.missingSheets.length > 0
-                  ? `${data.missingSheets.length} Tab Database Belum Siap`
-                  : 'Database Siap — Mulai Input atau Sinkron Google Sheets'}
+                Database Siap — Mulai Input Data atau Impor Excel
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
-                {data.missingSheets.length > 0
-                  ? 'Klik tombol di samping untuk menyiapkan struktur 13 tab di Google Sheets (tanpa data contoh).'
-                  : 'Data awal sudah dibersihkan. Anda bisa input armada/supir manual atau hubungkan Google Sheets agar tersinkron otomatis.'}
+                Semua data armada, supir, perbaikan, inspeksi, dan akun yang Anda masukkan akan tersimpan otomatis dan tidak hilang saat halaman di-refresh.
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2 shrink-0">
-              {data.missingSheets.length > 0 ? (
-                <button
-                  type="button"
-                  onClick={() => onInitializeDatabase(false)}
-                  className="inline-flex items-center gap-2 min-h-[44px] px-4 py-2.5 text-xs font-bold text-white bg-[#0B5ED7] hover:bg-[#003B99] rounded-full transition-all active:scale-95 whitespace-nowrap"
-                >
-                  <Database className="h-4 w-4" />
-                  <span>Setup 13 Tab Kosong</span>
-                </button>
-              ) : (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => onNavigate('backup_sync')}
-                    className="inline-flex items-center gap-2 min-h-[44px] px-4 py-2.5 text-xs font-bold text-white bg-[#0B5ED7] hover:bg-[#003B99] rounded-full transition-all active:scale-95 whitespace-nowrap"
-                  >
-                    <Database className="h-4 w-4" />
-                    <span>Sinkron Sheets</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onNavigate('master_armada')}
-                    className="min-h-[44px] px-4 py-2.5 text-xs font-bold text-[#003B99] bg-[#EBF2FC] hover:bg-[#dce8fa] rounded-full transition-all active:scale-95 whitespace-nowrap"
-                  >
-                    Input Armada
-                  </button>
-                </>
-              )}
+              <button
+                type="button"
+                onClick={() => onNavigate('master_armada')}
+                className="inline-flex items-center gap-2 min-h-[44px] px-4 py-2.5 text-xs font-bold text-white bg-[#0B5ED7] hover:bg-[#003B99] rounded-full transition-all active:scale-95 whitespace-nowrap"
+              >
+                <Database className="h-4 w-4" />
+                <span>Input Armada</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate('backup_sync')}
+                className="min-h-[44px] px-4 py-2.5 text-xs font-bold text-[#003B99] bg-[#EBF2FC] hover:bg-[#dce8fa] rounded-full transition-all active:scale-95 whitespace-nowrap"
+              >
+                Ekspor &amp; Impor Excel
+              </button>
             </div>
           </div>
         )}

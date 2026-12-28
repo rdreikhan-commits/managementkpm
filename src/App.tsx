@@ -11,8 +11,6 @@ import {
   History,
   Shield,
   DatabaseBackup,
-  ExternalLink,
-  RefreshCw,
   LogOut,
   LayoutGrid,
   X,
@@ -20,12 +18,11 @@ import {
   Database,
   BadgeCheck,
   ChevronRight,
+  FileSpreadsheet,
+  FileText,
+  Download,
 } from 'lucide-react';
-import {
-  ALL_PORTAL_TABS,
-  DEFAULT_SPREADSHEET_ID,
-  ROLE_PRESETS,
-} from './constants/schema';
+import { ALL_PORTAL_TABS, ROLE_PRESETS } from './constants/schema';
 import type {
   AuthUser,
   ConfirmRequest,
@@ -45,6 +42,7 @@ import {
   loadStoredAccounts,
   provisionTeamAccountPack,
   registerLocalAccount,
+  replaceStoredAccounts,
   signInWithCredentials,
   signOutLocal,
   upsertLocalAccount,
@@ -83,17 +81,16 @@ import {
   updateLocalVehicleStatus,
 } from './services/localStore';
 import {
-  clearAppsScriptUrl,
-  fetchFromAppsScript,
-  getConfiguredAppsScriptUrl,
-  getSessionSyncToken,
-  postToAppsScript,
-  saveAppsScriptUrl,
-  saveSessionSyncToken,
-  validateAppsScriptUrl,
-  type AppsScriptAction,
-} from './services/appsScriptClient';
+  chooseBestPortalSnapshot,
+  fetchPersistedBootstrap,
+  getLocalPortalUpdatedAt,
+  mergePersistedAccounts,
+  savePersistedAccounts,
+  savePersistedPortalData,
+  setLocalPortalUpdatedAt,
+} from './services/persistentClient';
 import { formatRupiah } from './services/sheetsApi';
+import type { SingleExportSheetKey } from './utils/excelExport';
 import { SignedOutScreen } from './components/SignedOutScreen';
 import { ConfirmModal } from './components/ConfirmModal';
 import { ToastContainer } from './components/ToastContainer';
@@ -116,6 +113,8 @@ import { LogAktivitasView } from './components/LogAktivitasView';
 import { HakAksesView } from './components/HakAksesView';
 import { BackupSyncView } from './components/BackupSyncView';
 
+const ACTIVE_TAB_STORAGE_KEY = 'kpm_active_tab_v1';
+
 const TAB_ICONS: Record<PortalTabId, React.ReactNode> = {
   dashboard: <LayoutDashboard className="h-4 w-4 shrink-0" />,
   perbaikan: <Wrench className="h-4 w-4 shrink-0" />,
@@ -129,6 +128,52 @@ const TAB_ICONS: Record<PortalTabId, React.ReactNode> = {
   hak_akses: <Shield className="h-4 w-4 shrink-0" />,
   backup_sync: <DatabaseBackup className="h-4 w-4 shrink-0" />,
 };
+
+const MODULE_EXPORT_MAP: Partial<
+  Record<
+    PortalTabId,
+    { key: SingleExportSheetKey; label: string; useFullData?: boolean }
+  >
+> = {
+  perbaikan: { key: 'perbaikan', label: 'Perbaikan Armada' },
+  inspeksi_mobil: { key: 'inspeksi_mobil', label: 'Inspeksi Mobil' },
+  inspeksi_pengemudi: { key: 'inspeksi_pengemudi', label: 'Inspeksi Pengemudi' },
+  evaluasi_pengemudi: { key: 'evaluasi_pengemudi', label: 'Evaluasi Pengemudi' },
+  master_armada: { key: 'kendaraan', label: 'Master Armada', useFullData: true },
+  master_supir: { key: 'supir', label: 'Master Supir', useFullData: true },
+  kecelakaan: { key: 'kecelakaan', label: 'Kecelakaan & Tanggung Jawab' },
+};
+
+function readInitialTab(): PortalTabId {
+  try {
+    const saved = localStorage.getItem(ACTIVE_TAB_STORAGE_KEY) as PortalTabId | null;
+    if (saved && ALL_PORTAL_TABS.some((t) => t.id === saved)) {
+      return saved;
+    }
+  } catch {
+    // ignore
+  }
+  return 'dashboard';
+}
+
+function getModuleRowCount(data: PortalData, key: SingleExportSheetKey): number {
+  switch (key) {
+    case 'kendaraan':
+      return data.kendaraan.length;
+    case 'supir':
+      return data.supir.length;
+    case 'perbaikan':
+      return data.perbaikan.length;
+    case 'kecelakaan':
+      return data.kecelakaan.length;
+    case 'inspeksi_mobil':
+      return data.inspeksiMobil.length;
+    case 'inspeksi_pengemudi':
+      return data.inspeksiPengemudi.length;
+    case 'evaluasi_pengemudi':
+      return data.evaluasiPengemudi.length;
+  }
+}
 
 export default function App() {
   const [isCheckingAuth, setIsCheckingAuth] = useState(true);
@@ -145,30 +190,17 @@ export default function App() {
     skippedCount: number;
   } | null>(null);
 
-  const [spreadsheetId, setSpreadsheetId] = useState<string>(() => {
-    const envSheetId =
-      typeof import.meta !== 'undefined' && import.meta.env
-        ? String(import.meta.env.VITE_SPREADSHEET_ID || '').trim()
-        : '';
-    try {
-      return localStorage.getItem('kpm_spreadsheet_id') || envSheetId || DEFAULT_SPREADSHEET_ID;
-    } catch {
-      return envSheetId || DEFAULT_SPREADSHEET_ID;
-    }
-  });
-  const [appsScriptUrl, setAppsScriptUrl] = useState<string>(() => getConfiguredAppsScriptUrl());
-  const [syncToken, setSyncToken] = useState<string>(() => getSessionSyncToken());
-  const [isSheetsConnected, setIsSheetsConnected] = useState(false);
-  const [sheetsSyncError, setSheetsSyncError] = useState<string | null>(null);
-  const [autoSyncSeconds, setAutoSyncSeconds] = useState<number>(60);
-  const [activeTab, setActiveTab] = useState<PortalTabId>('dashboard');
+  const [activeTab, setActiveTab] = useState<PortalTabId>(readInitialTab);
   const [activeSimulatedRole, setActiveSimulatedRole] = useState<RoleName | null>(null);
   const [isAllMenusOpen, setIsAllMenusOpen] = useState(false);
   const [isAccountOpen, setIsAccountOpen] = useState(false);
   const [isUploadingEvidence, setIsUploadingEvidence] = useState(false);
+  const [isExportingExcel, setIsExportingExcel] = useState(false);
+  const [isExportingPdf, setIsExportingPdf] = useState(false);
+  const [isExportingModule, setIsExportingModule] = useState<'excel' | 'pdf' | null>(null);
 
   const [portalData, setPortalData] = useState<PortalData | null>(null);
-  const [isSyncing, setIsSyncing] = useState(false);
+  const [isSavingServer, setIsSavingServer] = useState(false);
 
   const [confirmRequest, setConfirmRequest] = useState<ConfirmRequest | null>(null);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
@@ -213,99 +245,103 @@ export default function App() {
     []
   );
 
-  const refreshData = useCallback(
-    async (
-      activeUser?: AuthUser | null,
-      silent = true,
-      overrideUrl?: string,
-      overrideToken?: string
-    ): Promise<boolean> => {
-      const targetUser = activeUser ?? user;
-      const effectiveUrl = (overrideUrl !== undefined ? overrideUrl : appsScriptUrl).trim();
-      const effectiveToken = overrideToken !== undefined ? overrideToken : syncToken;
-      setIsSyncing(true);
+  // Hydrate persisted accounts, active session, and portal data from localStorage + Express server
+  useEffect(() => {
+    let cancelled = false;
+
+    const hydrate = async () => {
       try {
-        const accounts = loadStoredAccounts();
-        if (effectiveUrl) {
-          const check = validateAppsScriptUrl(effectiveUrl);
-          if (!check.valid) {
-            throw new Error(check.error || 'URL Web App Apps Script tidak valid.');
-          }
-          const remote = await fetchFromAppsScript(check.url, effectiveToken);
-          saveLocalPortalData(remote.data);
-          if (remote.spreadsheetId && remote.spreadsheetId !== spreadsheetId) {
-            setSpreadsheetId(remote.spreadsheetId);
-            try {
-              localStorage.setItem('kpm_spreadsheet_id', remote.spreadsheetId);
-            } catch {
-              // ignore
-            }
-          }
-          const merged = mergeAccountsIntoPortalData(remote.data, accounts);
-          setPortalData(merged);
-          setIsSheetsConnected(true);
-          setSheetsSyncError(null);
-          syncActiveSessionFromAccounts(targetUser, accounts);
-          if (!silent) {
-            pushToast('success', 'Tersinkron dengan Google Sheets', merged.spreadsheetTitle);
-          }
-          return true;
+        const localAccounts = loadStoredAccounts();
+        const boot = await fetchPersistedBootstrap();
+        if (cancelled) return;
+
+        const serverAccounts = boot?.accounts ?? [];
+        const mergedAccounts = mergePersistedAccounts(localAccounts, serverAccounts);
+        replaceStoredAccounts(mergedAccounts);
+
+        const serverEmails = new Set(serverAccounts.map((a) => a.email.trim().toLowerCase()));
+        const needsAccountPush =
+          mergedAccounts.length !== serverAccounts.length ||
+          mergedAccounts.some((a) => !serverEmails.has(a.email.trim().toLowerCase()));
+        if (needsAccountPush && mergedAccounts.length > 0) {
+          void savePersistedAccounts(mergedAccounts);
         }
 
-        const actor = targetUser
-          ? { email: targetUser.email, name: targetUser.displayName }
-          : undefined;
-        const raw = loadLocalPortalData(undefined, actor);
-        const merged = mergeAccountsIntoPortalData(raw, accounts);
-        setPortalData(merged);
-        setIsSheetsConnected(false);
-        setSheetsSyncError(null);
-        syncActiveSessionFromAccounts(targetUser, accounts);
-        if (!silent) {
-          pushToast('info', 'Mode Lokal dimuat ulang', 'Hubungkan URL Apps Script di Backup & Sync untuk sinkron Sheets.');
+        setCanRegisterSuperAdmin(!hasSuperAdmin());
+        setMissingTeamRoles(getMissingTeamPresets().map((p) => p.role));
+
+        const existingSession = getActiveSession();
+        if (existingSession) {
+          setUser(existingSession);
         }
-        return true;
-      } catch (err) {
-        const message = err instanceof Error ? err.message : 'Gagal terhubung ke Google Sheets.';
-        setIsSheetsConnected(false);
-        setSheetsSyncError(message);
-        // Tetap tampilkan cache lokal agar layar tidak kosong saat koneksi gagal
-        const actor = targetUser
-          ? { email: targetUser.email, name: targetUser.displayName }
+
+        const actor = existingSession
+          ? { email: existingSession.email, name: existingSession.displayName }
           : undefined;
-        const accounts = loadStoredAccounts();
-        setPortalData(mergeAccountsIntoPortalData(loadLocalPortalData(undefined, actor), accounts));
-        if (!silent) {
-          pushToast('error', 'Sinkronisasi Sheets gagal', message);
+        const localData = loadLocalPortalData(undefined, actor);
+        const localUpdatedAt = getLocalPortalUpdatedAt();
+
+        const decision = chooseBestPortalSnapshot({
+          localData,
+          localUpdatedAt,
+          serverData: boot?.portalData ?? null,
+          serverUpdatedAt: boot?.updatedAt ?? null,
+        });
+
+        if (decision.shouldSaveToLocal) {
+          saveLocalPortalData(decision.chosen);
+          setLocalPortalUpdatedAt(boot?.updatedAt || new Date().toISOString());
+        } else if (decision.shouldPushToServer) {
+          void savePersistedPortalData(decision.chosen);
         }
-        return false;
+
+        setPortalData(mergeAccountsIntoPortalData(decision.chosen, mergedAccounts));
       } finally {
-        setIsSyncing(false);
+        if (!cancelled) {
+          setIsCheckingAuth(false);
+        }
+      }
+    };
+
+    void hydrate();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const syncAccountsEverywhere = useCallback(
+    async (activeUserOverride?: AuthUser | null) => {
+      const accounts = loadStoredAccounts();
+      setCanRegisterSuperAdmin(!hasSuperAdmin());
+      setMissingTeamRoles(getMissingTeamPresets().map((p) => p.role));
+      setPortalData((prev) => (prev ? mergeAccountsIntoPortalData(prev, accounts) : prev));
+      syncActiveSessionFromAccounts(
+        activeUserOverride !== undefined ? activeUserOverride : user,
+        accounts
+      );
+      setIsSavingServer(true);
+      try {
+        await savePersistedAccounts(accounts);
+      } finally {
+        setIsSavingServer(false);
       }
     },
-    [user, appsScriptUrl, syncToken, spreadsheetId, pushToast, syncActiveSessionFromAccounts]
+    [user, syncActiveSessionFromAccounts]
   );
 
-  // Restore active session cleanly on load (opens directly to Masuk / Daftar when signed out)
-  useEffect(() => {
-    setCanRegisterSuperAdmin(!hasSuperAdmin());
-    setMissingTeamRoles(getMissingTeamPresets().map((p) => p.role));
-    const existing = getActiveSession();
-    if (existing) {
-      setUser(existing);
-      void refreshData(existing, true);
+  const applyUpdate = useCallback(async (nextData: PortalData) => {
+    const nowIso = new Date().toISOString();
+    saveLocalPortalData(nextData);
+    setLocalPortalUpdatedAt(nowIso);
+    const refreshedLocal = loadLocalPortalData();
+    setPortalData(mergeAccountsIntoPortalData(refreshedLocal, loadStoredAccounts()));
+    setIsSavingServer(true);
+    try {
+      await savePersistedPortalData(refreshedLocal);
+    } finally {
+      setIsSavingServer(false);
     }
-    setIsCheckingAuth(false);
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
-
-  // Auto-sync periodik saat terhubung ke Live Google Sheets
-  useEffect(() => {
-    if (!user || !appsScriptUrl || !isSheetsConnected || autoSyncSeconds <= 0) return;
-    const timer = window.setInterval(() => {
-      void refreshData(user, true);
-    }, autoSyncSeconds * 1000);
-    return () => window.clearInterval(timer);
-  }, [user, appsScriptUrl, isSheetsConnected, autoSyncSeconds, refreshData]);
+  }, []);
 
   const handleRegisterAccount = async (input: {
     nama: string;
@@ -317,72 +353,23 @@ export default function App() {
     setAuthNotice(null);
     try {
       const createdUser = await registerLocalAccount(input);
-      setCanRegisterSuperAdmin(!hasSuperAdmin());
-      setMissingTeamRoles(getMissingTeamPresets().map((p) => p.role));
       setUser(createdUser);
       setActiveSimulatedRole(null);
       setSelectedAccountFilter('ALL');
-      setActiveTab(createdUser.allowedTabs[0] || 'dashboard');
-      if (appsScriptUrl.trim()) {
-        // Sinkronkan hanya metadata peran akun ke HAK_AKSES (tanpa kata sandi)
-        void postToAppsScript(
-          appsScriptUrl,
-          'saveAccessControl',
-          {
-            email: createdUser.email,
-            nama: createdUser.displayName,
-            role: createdUser.role,
-            allowedTabs: createdUser.allowedTabs,
-            status: createdUser.status,
-          },
-          { email: createdUser.email, name: createdUser.displayName },
-          syncToken
-        ).catch(() => {
-          // Abaikan bila offline; akun tetap tersimpan aman secara lokal
-        });
+      const nextTab = createdUser.allowedTabs[0] || 'dashboard';
+      setActiveTab(nextTab);
+      try {
+        localStorage.setItem(ACTIVE_TAB_STORAGE_KEY, nextTab);
+      } catch {
+        // ignore
       }
-      void refreshData(createdUser, true);
+      await syncAccountsEverywhere(createdUser);
       const roleLabel = ROLE_PRESETS[createdUser.role]?.label || createdUser.role;
       pushToast('success', 'Pendaftaran berhasil', `${createdUser.displayName} (${roleLabel})`);
     } finally {
       setIsSubmittingAuth(false);
     }
   };
-
-  const syncAccountsMetadataToSheets = useCallback(
-    async (
-      createdAccounts: {
-        email: string;
-        nama: string;
-        role: RoleName;
-        allowedTabs: PortalTabId[];
-        status: 'AKTIF' | 'NONAKTIF';
-      }[],
-      actor: { email: string; name: string }
-    ) => {
-      if (!appsScriptUrl.trim()) return;
-      for (const acc of createdAccounts) {
-        try {
-          await postToAppsScript(
-            appsScriptUrl,
-            'saveAccessControl',
-            {
-              email: acc.email,
-              nama: acc.nama,
-              role: acc.role,
-              allowedTabs: acc.allowedTabs,
-              status: acc.status,
-            },
-            actor,
-            syncToken
-          );
-        } catch {
-          // Abaikan bila offline; akun tetap tersimpan aman secara lokal
-        }
-      }
-    },
-    [appsScriptUrl, syncToken]
-  );
 
   const handleProvisionTeamPackFromSignedOut = async (input: {
     password: string;
@@ -396,19 +383,19 @@ export default function App() {
         roles: input.roles,
         autoSignInSuperAdmin: true,
       });
-      setCanRegisterSuperAdmin(!hasSuperAdmin());
-      setMissingTeamRoles(getMissingTeamPresets().map((p) => p.role));
       if (result.sessionUser) {
         setUser(result.sessionUser);
         setActiveSimulatedRole(null);
         setSelectedAccountFilter('ALL');
-        setActiveTab(result.sessionUser.allowedTabs[0] || 'dashboard');
-        void syncAccountsMetadataToSheets(result.created, {
-          email: result.sessionUser.email,
-          name: result.sessionUser.displayName,
-        });
-        void refreshData(result.sessionUser, true);
+        const nextTab = result.sessionUser.allowedTabs[0] || 'dashboard';
+        setActiveTab(nextTab);
+        try {
+          localStorage.setItem(ACTIVE_TAB_STORAGE_KEY, nextTab);
+        } catch {
+          // ignore
+        }
       }
+      await syncAccountsEverywhere(result.sessionUser ?? null);
       setProvisionedSummary({
         accounts: result.created.map((acc) => ({
           email: acc.email,
@@ -421,7 +408,7 @@ export default function App() {
       pushToast(
         'success',
         `${result.created.length} akun tim berhasil dibuat`,
-        'Daftar akun siap disalin dan dibagikan ke tim.'
+        'Semua akun tersimpan permanen dan siap dibagikan ke tim.'
       );
     } finally {
       setIsSubmittingAuth(false);
@@ -438,8 +425,17 @@ export default function App() {
       setUser(loggedIn);
       setActiveSimulatedRole(null);
       setSelectedAccountFilter('ALL');
-      setActiveTab(loggedIn.allowedTabs[0] || 'dashboard');
-      void refreshData(loggedIn, true);
+      const nextTab = loggedIn.allowedTabs[0] || 'dashboard';
+      setActiveTab(nextTab);
+      try {
+        localStorage.setItem(ACTIVE_TAB_STORAGE_KEY, nextTab);
+      } catch {
+        // ignore
+      }
+      const actor = { email: loggedIn.email, name: loggedIn.displayName };
+      setPortalData((prev) =>
+        mergeAccountsIntoPortalData(prev ?? loadLocalPortalData(undefined, actor), loadStoredAccounts())
+      );
       const roleLabel = ROLE_PRESETS[loggedIn.role]?.label || loggedIn.role;
       pushToast('success', 'Berhasil masuk', `${loggedIn.displayName} · ${roleLabel}`);
     } finally {
@@ -544,69 +540,79 @@ export default function App() {
 
   const handleSelectTab = (tab: PortalTabId) => {
     setActiveTab(tab);
+    try {
+      localStorage.setItem(ACTIVE_TAB_STORAGE_KEY, tab);
+    } catch {
+      // ignore
+    }
     setIsAllMenusOpen(false);
     setIsAccountOpen(false);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const applyUpdate = useCallback(
-    (nextData: PortalData) => {
-      setPortalData(mergeAccountsIntoPortalData(nextData, loadStoredAccounts()));
-    },
-    []
-  );
+  // --- Quick Export Handlers (Full & Per-Module Excel + PDF) ---
 
-  const runRemoteOrLocal = useCallback(
-    async <TLocal,>(
-      action: AppsScriptAction,
-      payload: unknown,
-      localFallback: () => TLocal
-    ): Promise<{ mode: 'remote'; result?: Record<string, unknown>; data: PortalData } | { mode: 'local'; localResult: TLocal }> => {
-      if (appsScriptUrl.trim()) {
-        setIsSyncing(true);
-        try {
-          const remote = await postToAppsScript(
-            appsScriptUrl,
-            action,
-            payload,
-            { email: userActor.email, name: userActor.name },
-            syncToken
-          );
-          saveLocalPortalData(remote.data);
-          applyUpdate(remote.data);
-          setIsSheetsConnected(true);
-          setSheetsSyncError(null);
-          return { mode: 'remote', result: remote.result, data: remote.data };
-        } catch (err) {
-          const message = err instanceof Error ? err.message : 'Gagal menulis ke Google Sheets.';
-          setSheetsSyncError(message);
-          throw err;
-        } finally {
-          setIsSyncing(false);
-        }
-      }
-      const localResult = localFallback();
-      return { mode: 'local', localResult };
-    },
-    [appsScriptUrl, syncToken, userActor, applyUpdate]
-  );
+  const exportSourceFull = accountProfile.isManagementScope ? effectiveData : scopedData;
 
-  const handleConnectAppsScript = async (url: string, token: string) => {
-    saveAppsScriptUrl(url);
-    saveSessionSyncToken(token);
-    setAppsScriptUrl(url);
-    setSyncToken(token);
-    await refreshData(user, false, url, token);
+  const handleQuickExportExcel = async () => {
+    setIsExportingExcel(true);
+    try {
+      const { exportPortalToExcel } = await import('./utils/excelExport');
+      const filename = await exportPortalToExcel(exportSourceFull);
+      pushToast('success', 'File Excel (.XLSX) diunduh', filename);
+    } catch (err) {
+      pushToast(
+        'error',
+        'Gagal mengekspor Excel',
+        err instanceof Error ? err.message : undefined
+      );
+    } finally {
+      setIsExportingExcel(false);
+    }
   };
 
-  const handleDisconnectAppsScript = () => {
-    clearAppsScriptUrl();
-    saveSessionSyncToken('');
-    setAppsScriptUrl('');
-    setSyncToken('');
-    setIsSheetsConnected(false);
-    setSheetsSyncError(null);
-    pushToast('info', 'Koneksi Sheets diputuskan', 'Portal kembali ke Mode Lokal.');
+  const handleQuickExportPdf = async () => {
+    setIsExportingPdf(true);
+    try {
+      const { exportPortalToPdf } = await import('./utils/pdfExport');
+      const filename = exportPortalToPdf(exportSourceFull);
+      pushToast('success', 'Laporan PDF (.PDF) diunduh', filename);
+    } catch (err) {
+      pushToast(
+        'error',
+        'Gagal mengekspor PDF',
+        err instanceof Error ? err.message : undefined
+      );
+    } finally {
+      setIsExportingPdf(false);
+    }
+  };
+
+  const activeModuleExport = MODULE_EXPORT_MAP[activeTab];
+
+  const handleExportActiveModule = async (format: 'excel' | 'pdf') => {
+    if (!activeModuleExport) return;
+    setIsExportingModule(format);
+    const dataset = activeModuleExport.useFullData ? effectiveData : scopedData;
+    try {
+      if (format === 'excel') {
+        const { exportSingleSheetToExcel } = await import('./utils/excelExport');
+        const filename = await exportSingleSheetToExcel(dataset, activeModuleExport.key);
+        pushToast('success', `Excel ${activeModuleExport.label} diunduh`, filename);
+      } else {
+        const { exportSingleSheetToPdf } = await import('./utils/pdfExport');
+        const filename = exportSingleSheetToPdf(dataset, activeModuleExport.key);
+        pushToast('success', `PDF ${activeModuleExport.label} diunduh`, filename);
+      }
+    } catch (err) {
+      pushToast(
+        'error',
+        `Gagal mengunduh ${format.toUpperCase()}`,
+        err instanceof Error ? err.message : undefined
+      );
+    } finally {
+      setIsExportingModule(null);
+    }
   };
 
   // --- Safe Local Evidence Upload (validates MIME type & size) ---
@@ -622,8 +628,8 @@ export default function App() {
         title: 'Lampirkan File Bukti?',
         description:
           file.size <= maxInlineBytes && file.type.startsWith('image/')
-            ? 'Foto bukti akan disimpan lokal pada data laporan ini.'
-            : 'File dicatat sebagai referensi nama file lokal (gunakan URL https:// untuk file besar/PDF).',
+            ? 'Foto bukti akan disimpan pada data laporan ini.'
+            : 'File dicatat sebagai referensi nama file (gunakan URL https:// untuk file besar/PDF).',
         details: [`Nama File: ${file.name} (${sizeKb} KB)`, `Kategori: ${category}`],
         confirmLabel: 'Lampirkan',
         onConfirm: async () => {
@@ -652,34 +658,19 @@ export default function App() {
     [pushToast]
   );
 
-  // --- Confirmed Local Data Mutations ---
-
-  const handleChangeSpreadsheetId = (newId: string) => {
-    setSpreadsheetId(newId);
-    try {
-      localStorage.setItem('kpm_spreadsheet_id', newId);
-    } catch {
-      // ignore
-    }
-    pushToast('success', 'ID referensi diperbarui', newId);
-  };
+  // --- Confirmed Data Mutations (Persist to localStorage + Server Atomically) ---
 
   const handleClearAllData = () => {
     setConfirmRequest({
-      title: 'Kosongkan Semua Data Lokal?',
-      description: isSheetsConnected
-        ? 'Seluruh cache lokal di browser ini akan dikosongkan. Data di Google Sheets TIDAK terhapus — tekan "Sinkron Sekarang" jika ingin menarik ulang dari Sheets. Akun pengguna tetap aman.'
-        : 'Seluruh data armada, supir, perbaikan, inspeksi, evaluasi, dan kecelakaan di browser ini akan dikosongkan agar Anda bisa mulai input dari nol. Akun pengguna tetap aman.',
+      title: 'Kosongkan Semua Data Operasional?',
+      description:
+        'Seluruh data armada, supir, perbaikan, inspeksi, evaluasi, dan kecelakaan akan dikosongkan agar Anda bisa mulai input dari nol. Akun pengguna tetap aman.',
       confirmLabel: 'Kosongkan Data',
       tone: 'danger',
       onConfirm: async () => {
         const cleared = clearLocalPortalData(userActor);
-        applyUpdate(cleared);
-        pushToast(
-          'success',
-          'Data lokal dikosongkan',
-          'Portal siap untuk input manual atau sinkronisasi Google Sheets.'
-        );
+        await applyUpdate(cleared);
+        pushToast('success', 'Data dikosongkan', 'Portal siap untuk input baru atau impor Excel.');
       },
     });
   };
@@ -688,46 +679,28 @@ export default function App() {
     setConfirmRequest({
       title: 'Isi Data Contoh (Simulasi)?',
       description:
-        'Mengisi data contoh (20 armada, 28 supir, dan 3 perbaikan) ke cache lokal untuk uji coba. Data asli di Google Sheets tidak berubah. Akun pengguna tetap aman.',
+        'Mengisi data contoh (20 armada, 28 supir, dan 3 perbaikan) untuk uji coba. Akun pengguna tetap aman.',
       confirmLabel: 'Isi Data Contoh',
       tone: 'danger',
       onConfirm: async () => {
         const fresh = buildSeededPortalData(userActor);
-        saveLocalPortalData(fresh);
-        applyUpdate(fresh);
-        pushToast('success', 'Data contoh dimuat', '20 armada & 28 supir contoh siap dicoba.');
+        await applyUpdate(fresh);
+        pushToast('success', 'Data contoh dimuat', '20 armada & 28 supir contoh tersimpan.');
       },
     });
   };
 
   const handleInitializeDatabase = (includeSeed: boolean) => {
     setConfirmRequest({
-      title: isSheetsConnected ? 'Verifikasi / Setup 13 Tab Sheets?' : 'Lengkapi Struktur Data Lokal?',
-      description: isSheetsConnected
-        ? 'Memastikan seluruh 13 tab, rumus KPI, dan data awal tersedia di Google Sheets Anda.'
-        : includeSeed
-        ? 'Memastikan seluruh modul siap dan mengisi data awal armada & supir jika masih kosong.'
+      title: includeSeed ? 'Isi Data Awal Armada & Supir?' : 'Siapkan Database Portal?',
+      description: includeSeed
+        ? 'Mengisi data contoh 20 armada & 28 supir agar modul bisa langsung dicoba.'
         : 'Memastikan seluruh struktur modul siap digunakan tanpa menambah data contoh.',
       confirmLabel: 'Proses',
       onConfirm: async () => {
-        try {
-          const outcome = await runRemoteOrLocal(
-            'setupDatabase',
-            { includeSeed },
-            () => {
-              const next = initializeLocalDatabase(effectiveData, userActor, includeSeed);
-              applyUpdate(next);
-              return next;
-            }
-          );
-          pushToast(
-            'success',
-            outcome.mode === 'remote' ? 'Google Sheets siap' : 'Database lokal siap',
-            'Semua modul berhasil diperbarui.'
-          );
-        } catch (err) {
-          pushToast('error', 'Gagal setup database', err instanceof Error ? err.message : undefined);
-        }
+        const next = initializeLocalDatabase(effectiveData, userActor, includeSeed);
+        await applyUpdate(next);
+        pushToast('success', 'Database siap', 'Semua modul berhasil diperbarui dan tersimpan.');
       },
     });
   };
@@ -750,9 +723,7 @@ export default function App() {
     const total = payload.biayaSparepart + payload.biayaJasa;
     setConfirmRequest({
       title: `Simpan Perbaikan ${payload.noBody}?`,
-      description: appsScriptUrl
-        ? 'Data perbaikan baru akan langsung ditulis ke Google Sheets.'
-        : 'Data perbaikan baru akan disimpan ke penyimpanan lokal.',
+      description: 'Data perbaikan baru akan disimpan otomatis dan tidak hilang saat refresh.',
       details: [
         `Unit: ${payload.noBody} · ${payload.kmKendaraan.toLocaleString('id-ID')} km`,
         `Bengkel: ${payload.namaBengkel} · Total: ${formatRupiah(total)}`,
@@ -760,24 +731,9 @@ export default function App() {
       ],
       confirmLabel: 'Simpan',
       onConfirm: async () => {
-        try {
-          const outcome = await runRemoteOrLocal('addPerbaikan', payload, () => {
-            const res = addLocalPerbaikan(effectiveData, userActor, payload);
-            applyUpdate(res.data);
-            return res;
-          });
-          const idLabel =
-            outcome.mode === 'remote'
-              ? String(outcome.result?.id || '')
-              : outcome.localResult.idPerbaikan;
-          pushToast(
-            'success',
-            outcome.mode === 'remote' ? 'Tersimpan ke Google Sheets' : 'Perbaikan tersimpan',
-            `${idLabel} · ${payload.noBody}`
-          );
-        } catch (err) {
-          pushToast('error', 'Gagal simpan perbaikan', err instanceof Error ? err.message : undefined);
-        }
+        const res = addLocalPerbaikan(effectiveData, userActor, payload);
+        await applyUpdate(res.data);
+        pushToast('success', 'Perbaikan tersimpan', `${res.idPerbaikan} · ${payload.noBody}`);
       },
     });
   };
@@ -788,24 +744,9 @@ export default function App() {
       description: `Status perbaikan ${repair.idPerbaikan} diubah ke SELESAI dan unit kembali AKTIF.`,
       confirmLabel: 'Selesaikan',
       onConfirm: async () => {
-        try {
-          const outcome = await runRemoteOrLocal(
-            'updateStatusPerbaikan',
-            { idPerbaikan: repair.idPerbaikan },
-            () => {
-              const next = completeLocalPerbaikan(effectiveData, userActor, repair);
-              applyUpdate(next);
-              return next;
-            }
-          );
-          pushToast(
-            'success',
-            outcome.mode === 'remote' ? 'Diperbarui di Google Sheets' : 'Perbaikan selesai',
-            `Unit ${repair.noBody} kembali AKTIF.`
-          );
-        } catch (err) {
-          pushToast('error', 'Gagal menyelesaikan perbaikan', err instanceof Error ? err.message : undefined);
-        }
+        const next = completeLocalPerbaikan(effectiveData, userActor, repair);
+        await applyUpdate(next);
+        pushToast('success', 'Perbaikan selesai', `Unit ${repair.noBody} kembali AKTIF.`);
       },
     });
   };
@@ -822,29 +763,16 @@ export default function App() {
   }) => {
     setConfirmRequest({
       title: `Tambah Armada ${payload.noBody.toUpperCase()}?`,
-      description: appsScriptUrl
-        ? 'Unit baru akan ditambahkan langsung ke tab MASTER_KENDARAAN Google Sheets.'
-        : 'Unit baru akan ditambahkan ke daftar Master Armada.',
+      description: 'Unit baru akan ditambahkan dan tersimpan otomatis di Master Armada.',
       details: [
         `${payload.noBody.toUpperCase()} · ${payload.noPolisi.toUpperCase()}`,
         `${payload.merk} ${payload.tipe} (${payload.tahun})`,
       ],
       confirmLabel: 'Simpan',
       onConfirm: async () => {
-        try {
-          const outcome = await runRemoteOrLocal('addKendaraan', payload, () => {
-            const next = addLocalKendaraan(effectiveData, userActor, payload);
-            applyUpdate(next);
-            return next;
-          });
-          pushToast(
-            'success',
-            outcome.mode === 'remote' ? 'Armada masuk ke Sheets' : 'Armada ditambahkan',
-            payload.noBody.toUpperCase()
-          );
-        } catch (err) {
-          pushToast('error', 'Gagal menambah armada', err instanceof Error ? err.message : undefined);
-        }
+        const next = addLocalKendaraan(effectiveData, userActor, payload);
+        await applyUpdate(next);
+        pushToast('success', 'Armada ditambahkan', payload.noBody.toUpperCase());
       },
     });
   };
@@ -864,33 +792,16 @@ export default function App() {
   ) => {
     setConfirmRequest({
       title: `Simpan Perubahan ${vehicle.noBody}?`,
-      description: appsScriptUrl
-        ? `Perubahan data armada ${vehicle.idKendaraan} akan dikirim ke Google Sheets.`
-        : `Perubahan data armada ${vehicle.idKendaraan} akan disimpan di lokal.`,
+      description: `Perubahan data armada ${vehicle.idKendaraan} akan disimpan permanen.`,
       details: [
         `${payload.noBody.toUpperCase()} · ${payload.noPolisi.toUpperCase()}`,
         `${payload.merk} ${payload.tipe} (${payload.tahun})`,
       ],
       confirmLabel: 'Simpan',
       onConfirm: async () => {
-        try {
-          const outcome = await runRemoteOrLocal(
-            'updateKendaraan',
-            { idKendaraan: vehicle.idKendaraan, ...payload },
-            () => {
-              const next = updateLocalKendaraan(effectiveData, userActor, vehicle.idKendaraan, payload);
-              applyUpdate(next);
-              return next;
-            }
-          );
-          pushToast(
-            'success',
-            outcome.mode === 'remote' ? 'Armada diperbarui di Sheets' : 'Armada diperbarui',
-            payload.noBody.toUpperCase()
-          );
-        } catch (err) {
-          pushToast('error', 'Gagal memperbarui armada', err instanceof Error ? err.message : undefined);
-        }
+        const next = updateLocalKendaraan(effectiveData, userActor, vehicle.idKendaraan, payload);
+        await applyUpdate(next);
+        pushToast('success', 'Armada diperbarui', payload.noBody.toUpperCase());
       },
     });
   };
@@ -903,24 +814,9 @@ export default function App() {
       confirmLabel: 'Hapus',
       tone: 'danger',
       onConfirm: async () => {
-        try {
-          const outcome = await runRemoteOrLocal(
-            'deleteKendaraan',
-            { idKendaraan: vehicle.idKendaraan },
-            () => {
-              const next = deleteLocalKendaraan(effectiveData, userActor, vehicle);
-              applyUpdate(next);
-              return next;
-            }
-          );
-          pushToast(
-            'success',
-            outcome.mode === 'remote' ? 'Armada dihapus dari Sheets' : 'Armada dihapus',
-            vehicle.noBody
-          );
-        } catch (err) {
-          pushToast('error', 'Gagal menghapus armada', err instanceof Error ? err.message : undefined);
-        }
+        const next = deleteLocalKendaraan(effectiveData, userActor, vehicle);
+        await applyUpdate(next);
+        pushToast('success', 'Armada dihapus', vehicle.noBody);
       },
     });
   };
@@ -931,20 +827,9 @@ export default function App() {
       description: `Perubahan status: ${vehicle.statusKendaraan} → ${newStatus}.`,
       confirmLabel: `Set ${newStatus}`,
       onConfirm: async () => {
-        try {
-          await runRemoteOrLocal(
-            'updateVehicleStatus',
-            { idKendaraan: vehicle.idKendaraan, newStatus },
-            () => {
-              const next = updateLocalVehicleStatus(effectiveData, userActor, vehicle, newStatus);
-              applyUpdate(next);
-              return next;
-            }
-          );
-          pushToast('success', 'Status diperbarui', `${vehicle.noBody} · ${newStatus}`);
-        } catch (err) {
-          pushToast('error', 'Gagal mengubah status armada', err instanceof Error ? err.message : undefined);
-        }
+        const next = updateLocalVehicleStatus(effectiveData, userActor, vehicle, newStatus);
+        await applyUpdate(next);
+        pushToast('success', 'Status diperbarui', `${vehicle.noBody} · ${newStatus}`);
       },
     });
   };
@@ -964,26 +849,13 @@ export default function App() {
   }) => {
     setConfirmRequest({
       title: `Tambah Supir ${payload.namaSupir}?`,
-      description: appsScriptUrl
-        ? 'Pengemudi baru akan ditambahkan langsung ke tab MASTER_SUPIR Google Sheets.'
-        : 'Pengemudi baru akan ditambahkan ke Master Supir.',
+      description: 'Pengemudi baru akan ditambahkan dan tersimpan otomatis di Master Supir.',
       details: [`${payload.namaSupir} · ${payload.noHp}`, `SIM ${payload.jenisSim}: ${payload.noSim}`],
       confirmLabel: 'Simpan',
       onConfirm: async () => {
-        try {
-          const outcome = await runRemoteOrLocal('addSupir', payload, () => {
-            const next = addLocalSupir(effectiveData, userActor, payload);
-            applyUpdate(next);
-            return next;
-          });
-          pushToast(
-            'success',
-            outcome.mode === 'remote' ? 'Supir masuk ke Sheets' : 'Supir ditambahkan',
-            payload.namaSupir
-          );
-        } catch (err) {
-          pushToast('error', 'Gagal menambah supir', err instanceof Error ? err.message : undefined);
-        }
+        const next = addLocalSupir(effectiveData, userActor, payload);
+        await applyUpdate(next);
+        pushToast('success', 'Supir ditambahkan', payload.namaSupir);
       },
     });
   };
@@ -1006,30 +878,13 @@ export default function App() {
   ) => {
     setConfirmRequest({
       title: `Simpan Perubahan ${driver.namaSupir}?`,
-      description: appsScriptUrl
-        ? `Perubahan data supir ${driver.idSupir} akan dikirim ke Google Sheets.`
-        : `Perubahan data supir ${driver.idSupir} akan disimpan di lokal.`,
+      description: `Perubahan data supir ${driver.idSupir} akan disimpan permanen.`,
       details: [`${payload.namaSupir} · ${payload.noHp}`, `SIM ${payload.jenisSim}: ${payload.noSim}`],
       confirmLabel: 'Simpan',
       onConfirm: async () => {
-        try {
-          const outcome = await runRemoteOrLocal(
-            'updateSupir',
-            { idSupir: driver.idSupir, ...payload },
-            () => {
-              const next = updateLocalSupir(effectiveData, userActor, driver.idSupir, payload);
-              applyUpdate(next);
-              return next;
-            }
-          );
-          pushToast(
-            'success',
-            outcome.mode === 'remote' ? 'Supir diperbarui di Sheets' : 'Supir diperbarui',
-            payload.namaSupir
-          );
-        } catch (err) {
-          pushToast('error', 'Gagal memperbarui supir', err instanceof Error ? err.message : undefined);
-        }
+        const next = updateLocalSupir(effectiveData, userActor, driver.idSupir, payload);
+        await applyUpdate(next);
+        pushToast('success', 'Supir diperbarui', payload.namaSupir);
       },
     });
   };
@@ -1041,24 +896,9 @@ export default function App() {
       confirmLabel: 'Hapus',
       tone: 'danger',
       onConfirm: async () => {
-        try {
-          const outcome = await runRemoteOrLocal(
-            'deleteSupir',
-            { idSupir: driver.idSupir },
-            () => {
-              const next = deleteLocalSupir(effectiveData, userActor, driver);
-              applyUpdate(next);
-              return next;
-            }
-          );
-          pushToast(
-            'success',
-            outcome.mode === 'remote' ? 'Supir dihapus dari Sheets' : 'Supir dihapus',
-            driver.namaSupir
-          );
-        } catch (err) {
-          pushToast('error', 'Gagal menghapus supir', err instanceof Error ? err.message : undefined);
-        }
+        const next = deleteLocalSupir(effectiveData, userActor, driver);
+        await applyUpdate(next);
+        pushToast('success', 'Supir dihapus', driver.namaSupir);
       },
     });
   };
@@ -1069,20 +909,9 @@ export default function App() {
       description: `Perubahan status: ${driver.statusSupir} → ${newStatus}.`,
       confirmLabel: `Set ${newStatus}`,
       onConfirm: async () => {
-        try {
-          await runRemoteOrLocal(
-            'updateSupirStatus',
-            { idSupir: driver.idSupir, newStatus },
-            () => {
-              const next = updateLocalSupirStatus(effectiveData, userActor, driver, newStatus);
-              applyUpdate(next);
-              return next;
-            }
-          );
-          pushToast('success', 'Status supir diperbarui', `${driver.namaSupir} · ${newStatus}`);
-        } catch (err) {
-          pushToast('error', 'Gagal mengubah status supir', err instanceof Error ? err.message : undefined);
-        }
+        const next = updateLocalSupirStatus(effectiveData, userActor, driver, newStatus);
+        await applyUpdate(next);
+        pushToast('success', 'Status supir diperbarui', `${driver.namaSupir} · ${newStatus}`);
       },
     });
   };
@@ -1106,20 +935,9 @@ export default function App() {
       ],
       confirmLabel: 'Simpan',
       onConfirm: async () => {
-        try {
-          const outcome = await runRemoteOrLocal('addInspeksiMobil', payload, () => {
-            const next = addLocalInspeksiMobil(effectiveData, userActor, payload);
-            applyUpdate(next);
-            return next;
-          });
-          pushToast(
-            'success',
-            outcome.mode === 'remote' ? 'Inspeksi masuk ke Sheets' : 'Inspeksi mobil tersimpan',
-            payload.noBody
-          );
-        } catch (err) {
-          pushToast('error', 'Gagal menyimpan inspeksi', err instanceof Error ? err.message : undefined);
-        }
+        const next = addLocalInspeksiMobil(effectiveData, userActor, payload);
+        await applyUpdate(next);
+        pushToast('success', 'Inspeksi mobil tersimpan', payload.noBody);
       },
     });
   };
@@ -1140,20 +958,9 @@ export default function App() {
       description: `Skor ${skor}/18 · ${statusKelaikan}.`,
       confirmLabel: 'Simpan',
       onConfirm: async () => {
-        try {
-          const outcome = await runRemoteOrLocal('addInspeksiPengemudi', payload, () => {
-            const next = addLocalInspeksiPengemudi(effectiveData, userActor, payload);
-            applyUpdate(next);
-            return next;
-          });
-          pushToast(
-            'success',
-            outcome.mode === 'remote' ? 'Inspeksi masuk ke Sheets' : 'Inspeksi pengemudi tersimpan',
-            `${payload.namaSupir} (${skor}/18)`
-          );
-        } catch (err) {
-          pushToast('error', 'Gagal menyimpan inspeksi', err instanceof Error ? err.message : undefined);
-        }
+        const next = addLocalInspeksiPengemudi(effectiveData, userActor, payload);
+        await applyUpdate(next);
+        pushToast('success', 'Inspeksi pengemudi tersimpan', `${payload.namaSupir} (${skor}/18)`);
       },
     });
   };
@@ -1174,20 +981,9 @@ export default function App() {
       description: `Skor ${skor}/31 (${persen}%) · ${kategori}.`,
       confirmLabel: 'Simpan',
       onConfirm: async () => {
-        try {
-          const outcome = await runRemoteOrLocal('addEvaluasiPengemudi', payload, () => {
-            const next = addLocalEvaluasiPengemudi(effectiveData, userActor, payload);
-            applyUpdate(next);
-            return next;
-          });
-          pushToast(
-            'success',
-            outcome.mode === 'remote' ? 'Evaluasi masuk ke Sheets' : 'Evaluasi tersimpan',
-            `${payload.namaSupir} (${persen}%)`
-          );
-        } catch (err) {
-          pushToast('error', 'Gagal menyimpan evaluasi', err instanceof Error ? err.message : undefined);
-        }
+        const next = addLocalEvaluasiPengemudi(effectiveData, userActor, payload);
+        await applyUpdate(next);
+        pushToast('success', 'Evaluasi tersimpan', `${payload.namaSupir} (${persen}%)`);
       },
     });
   };
@@ -1211,20 +1007,9 @@ export default function App() {
       description: `${payload.lokasiKejadian} · Estimasi ${formatRupiah(payload.estimasiBiaya)}.`,
       confirmLabel: 'Simpan',
       onConfirm: async () => {
-        try {
-          const outcome = await runRemoteOrLocal('addKecelakaan', payload, () => {
-            const next = addLocalKecelakaan(effectiveData, userActor, payload);
-            applyUpdate(next);
-            return next;
-          });
-          pushToast(
-            'success',
-            outcome.mode === 'remote' ? 'Laporan masuk ke Sheets' : 'Laporan kecelakaan tersimpan',
-            payload.noBody
-          );
-        } catch (err) {
-          pushToast('error', 'Gagal menyimpan laporan', err instanceof Error ? err.message : undefined);
-        }
+        const next = addLocalKecelakaan(effectiveData, userActor, payload);
+        await applyUpdate(next);
+        pushToast('success', 'Laporan kecelakaan tersimpan', payload.noBody);
       },
     });
   };
@@ -1247,20 +1032,9 @@ export default function App() {
       description: `Faktor penyebab: ${payload.faktorPenyebab}.`,
       confirmLabel: 'Simpan',
       onConfirm: async () => {
-        try {
-          const outcome = await runRemoteOrLocal('addInvestigasi', payload, () => {
-            const next = addLocalInvestigasi(effectiveData, userActor, payload);
-            applyUpdate(next);
-            return next;
-          });
-          pushToast(
-            'success',
-            outcome.mode === 'remote' ? 'Investigasi masuk ke Sheets' : 'Investigasi tersimpan',
-            payload.idKecelakaan
-          );
-        } catch (err) {
-          pushToast('error', 'Gagal menyimpan investigasi', err instanceof Error ? err.message : undefined);
-        }
+        const next = addLocalInvestigasi(effectiveData, userActor, payload);
+        await applyUpdate(next);
+        pushToast('success', 'Investigasi tersimpan', payload.idKecelakaan);
       },
     });
   };
@@ -1283,20 +1057,9 @@ export default function App() {
       description: `${payload.pihakBertanggungJawab} (${payload.persentaseTanggungJawab}%) · ${formatRupiah(payload.nilaiTanggungJawab)}.`,
       confirmLabel: 'Simpan',
       onConfirm: async () => {
-        try {
-          const outcome = await runRemoteOrLocal('addTanggungJawab', payload, () => {
-            const next = addLocalTanggungJawab(effectiveData, userActor, payload);
-            applyUpdate(next);
-            return next;
-          });
-          pushToast(
-            'success',
-            outcome.mode === 'remote' ? 'Penetapan masuk ke Sheets' : 'Tanggung jawab tersimpan',
-            payload.idKecelakaan
-          );
-        } catch (err) {
-          pushToast('error', 'Gagal menyimpan tanggung jawab', err instanceof Error ? err.message : undefined);
-        }
+        const next = addLocalTanggungJawab(effectiveData, userActor, payload);
+        await applyUpdate(next);
+        pushToast('success', 'Tanggung jawab tersimpan', payload.idKecelakaan);
       },
     });
   };
@@ -1315,28 +1078,13 @@ export default function App() {
       description: `${formatRupiah(payload.jumlahPembayaran)} via ${payload.metodePembayaran}.`,
       confirmLabel: 'Simpan',
       onConfirm: async () => {
-        try {
-          const outcome = await runRemoteOrLocal('addPembayaran', payload, () => {
-            const res = addLocalPembayaran(effectiveData, userActor, payload);
-            applyUpdate(res.data);
-            return res;
-          });
-          const idLabel =
-            outcome.mode === 'remote'
-              ? String(outcome.result?.id || '')
-              : outcome.localResult.idPembayaran;
-          const sisa =
-            outcome.mode === 'remote'
-              ? Number(outcome.result?.sisaTanggungan ?? 0)
-              : outcome.localResult.sisaTanggungan;
-          pushToast(
-            'success',
-            outcome.mode === 'remote' ? 'Pembayaran masuk ke Sheets' : 'Pembayaran tercatat',
-            `${idLabel} · Sisa ${formatRupiah(sisa)}`
-          );
-        } catch (err) {
-          pushToast('error', 'Gagal menyimpan pembayaran', err instanceof Error ? err.message : undefined);
-        }
+        const res = addLocalPembayaran(effectiveData, userActor, payload);
+        await applyUpdate(res.data);
+        pushToast(
+          'success',
+          'Pembayaran tercatat',
+          `${res.idPembayaran} · Sisa ${formatRupiah(res.sisaTanggungan)}`
+        );
       },
     });
   };
@@ -1366,26 +1114,7 @@ export default function App() {
             allowedTabs: entry.allowedTabs,
             status: entry.status,
           });
-          setCanRegisterSuperAdmin(!hasSuperAdmin());
-          setMissingTeamRoles(getMissingTeamPresets().map((p) => p.role));
-          if (appsScriptUrl.trim()) {
-            // Hanya kirim metadata akses ke HAK_AKSES (jangan pernah kirim password!)
-            await postToAppsScript(
-              appsScriptUrl,
-              'saveAccessControl',
-              {
-                previousEmail: entry.previousEmail,
-                email: entry.email,
-                nama: entry.nama,
-                role: entry.role,
-                allowedTabs: entry.allowedTabs,
-                status: entry.status,
-              },
-              { email: userActor.email, name: userActor.name },
-              syncToken
-            );
-          }
-          await refreshData(user, true);
+          await syncAccountsEverywhere();
           pushToast('success', 'Akun tersimpan', `${entry.email} siap digunakan login.`);
         } catch (err) {
           pushToast('error', 'Gagal menyimpan akun', err instanceof Error ? err.message : undefined);
@@ -1398,7 +1127,8 @@ export default function App() {
     const roleLabels = input.roles.map((r) => ROLE_PRESETS[r]?.label || r).join(', ');
     setConfirmRequest({
       title: `Buat ${input.roles.length} Akun Jabatan Sekaligus?`,
-      description: 'Akun baru akan memakai kata sandi awal yang baru Anda tentukan. Akun yang sudah ada tidak akan ditimpa.',
+      description:
+        'Akun baru akan memakai kata sandi awal yang baru Anda tentukan. Akun yang sudah ada tidak akan ditimpa.',
       details: [`Jabatan: ${roleLabels}`],
       confirmLabel: `Buat ${input.roles.length} Akun`,
       onConfirm: async () => {
@@ -1408,13 +1138,7 @@ export default function App() {
             roles: input.roles,
             autoSignInSuperAdmin: false,
           });
-          setCanRegisterSuperAdmin(!hasSuperAdmin());
-          setMissingTeamRoles(getMissingTeamPresets().map((p) => p.role));
-          await syncAccountsMetadataToSheets(result.created, {
-            email: userActor.email,
-            name: userActor.name,
-          });
-          await refreshData(user, true);
+          await syncAccountsEverywhere();
           setProvisionedSummary({
             accounts: result.created.map((acc) => ({
               email: acc.email,
@@ -1427,7 +1151,7 @@ export default function App() {
           pushToast(
             'success',
             `${result.created.length} akun tim ditambahkan`,
-            'Siap digunakan login oleh masing-masing staf.'
+            'Tersimpan permanen dan siap digunakan login oleh staf.'
           );
         } catch (err) {
           pushToast(
@@ -1449,18 +1173,7 @@ export default function App() {
       onConfirm: async () => {
         try {
           deleteLocalAccount(targetEmail, userActor.email);
-          setCanRegisterSuperAdmin(!hasSuperAdmin());
-          setMissingTeamRoles(getMissingTeamPresets().map((p) => p.role));
-          if (appsScriptUrl.trim()) {
-            await postToAppsScript(
-              appsScriptUrl,
-              'deleteAccessControl',
-              { email: targetEmail },
-              { email: userActor.email, name: userActor.name },
-              syncToken
-            );
-          }
-          await refreshData(user, true);
+          await syncAccountsEverywhere();
           pushToast('success', 'Akun dihapus', targetEmail);
         } catch (err) {
           pushToast('error', 'Gagal menghapus akun', err instanceof Error ? err.message : undefined);
@@ -1475,30 +1188,17 @@ export default function App() {
   ) => {
     const tabCount = Object.keys(tabsPayload).length;
     setConfirmRequest({
-      title: 'Pulihkan Database dari Backup?',
-      description: appsScriptUrl
-        ? `Menimpa data dari "${filename}" (${tabCount} tab) langsung ke Google Sheets.`
-        : `Menimpa data dari "${filename}" (${tabCount} tab) ke penyimpanan lokal.`,
-      confirmLabel: 'Pulihkan',
+      title: 'Impor / Pulihkan Data ke Database?',
+      description: `Menimpa data dari "${filename}" (${tabCount} tab) ke database portal dan menyimpannya permanen.`,
+      confirmLabel: 'Impor & Pulihkan',
       tone: 'danger',
       onConfirm: async () => {
         try {
-          const outcome = await runRemoteOrLocal(
-            'importBackupJson',
-            { tabs: tabsPayload },
-            () => {
-              const res = restoreLocalBackup(effectiveData, userActor, tabsPayload);
-              applyUpdate(res.data);
-              return res;
-            }
-          );
-          pushToast(
-            'success',
-            outcome.mode === 'remote' ? 'Backup dipulihkan ke Sheets' : 'Pemulihan selesai',
-            `${tabCount} tab dipulihkan.`
-          );
+          const res = restoreLocalBackup(effectiveData, userActor, tabsPayload);
+          await applyUpdate(res.data);
+          pushToast('success', 'Impor selesai & tersimpan', `${tabCount} tab berhasil diproses.`);
         } catch (err) {
-          pushToast('error', 'Gagal memulihkan backup', err instanceof Error ? err.message : undefined);
+          pushToast('error', 'Gagal mengimpor data', err instanceof Error ? err.message : undefined);
         }
       },
     });
@@ -1530,6 +1230,12 @@ export default function App() {
   }
 
   const activeTabInfo = ALL_PORTAL_TABS.find((t) => t.id === activeTab);
+  const activeModuleRowCount = activeModuleExport
+    ? getModuleRowCount(
+        activeModuleExport.useFullData ? effectiveData : scopedData,
+        activeModuleExport.key
+      )
+    : 0;
 
   return (
     <div className="min-h-screen bg-[#EBF2FC] text-[#0B1E45] flex flex-col">
@@ -1565,42 +1271,43 @@ export default function App() {
                   : activeTabInfo?.label || 'Portal Maintenance KPM'}
               </h1>
               <p className="text-[11px] font-mono tabular-nums text-slate-500 truncate">
-                {isSyncing
-                  ? 'Menyinkronkan...'
-                  : isSheetsConnected
-                  ? `Live Sheets · ${effectiveData.lastSyncedAt || 'Tersinkron'}`
-                  : sheetsSyncError
-                  ? 'Gagal Sinkron Sheets'
-                  : `Mode Lokal · ${effectiveData.lastSyncedAt || 'Siap'}`}
+                {isSavingServer
+                  ? 'Menyimpan perubahan...'
+                  : `Tersimpan otomatis · ${effectiveData.lastSyncedAt || 'Siap'}`}
               </p>
             </div>
           </button>
 
-          {/* Right Circular Action Buttons */}
+          {/* Right Quick Export & Account Buttons */}
           <div className="flex items-center gap-2 shrink-0">
             <PWAInstallButton variant="header" />
 
-            <a
-              href={`https://docs.google.com/spreadsheets/d/${spreadsheetId}/edit`}
-              target="_blank"
-              rel="noopener noreferrer"
-              title="Buka Google Sheets Referensi"
-              className="h-11 w-11 sm:w-auto sm:px-3.5 rounded-full bg-white hover:bg-[#0B5ED7] text-[#0B1E45] hover:text-white shadow-sm inline-flex items-center justify-center gap-1.5 text-xs font-bold transition-all active:scale-95 whitespace-nowrap shrink-0"
+            <button
+              type="button"
+              onClick={() => void handleQuickExportExcel()}
+              disabled={isExportingExcel}
+              title="Unduh Semua Data Excel (.XLSX)"
+              aria-label="Unduh Excel"
+              className="group h-11 w-11 sm:w-auto sm:px-3.5 rounded-full bg-white hover:bg-emerald-600 text-[#0B1E45] hover:text-white shadow-sm inline-flex items-center justify-center gap-1.5 text-xs font-bold transition-all active:scale-95 whitespace-nowrap shrink-0 disabled:opacity-60"
             >
-              <ExternalLink className="h-4 w-4" />
-              <span className="hidden sm:inline">Sheets</span>
-            </a>
+              <FileSpreadsheet className="h-4 w-4 text-emerald-600 group-hover:text-white transition-colors" />
+              <span className="hidden sm:inline">
+                {isExportingExcel ? 'Menyiapkan...' : 'Excel (.xlsx)'}
+              </span>
+            </button>
 
             <button
               type="button"
-              onClick={() => void refreshData(user, false)}
-              disabled={isSyncing}
-              title="Sinkronkan Data"
-              aria-label="Sinkronkan Data"
-              className="h-11 w-11 sm:w-auto sm:px-3.5 rounded-full bg-white hover:bg-[#0B5ED7] text-[#0B1E45] hover:text-white shadow-sm inline-flex items-center justify-center gap-1.5 text-xs font-bold transition-all active:scale-95 whitespace-nowrap shrink-0 disabled:opacity-60"
+              onClick={() => void handleQuickExportPdf()}
+              disabled={isExportingPdf}
+              title="Unduh Laporan Lengkap PDF (.PDF)"
+              aria-label="Unduh PDF"
+              className="group h-11 w-11 sm:w-auto sm:px-3.5 rounded-full bg-white hover:bg-rose-600 text-[#0B1E45] hover:text-white shadow-sm inline-flex items-center justify-center gap-1.5 text-xs font-bold transition-all active:scale-95 whitespace-nowrap shrink-0 disabled:opacity-60"
             >
-              <RefreshCw className={`h-4 w-4 ${isSyncing ? 'animate-spin' : ''}`} />
-              <span className="hidden sm:inline">Muat Ulang</span>
+              <FileText className="h-4 w-4 text-rose-600 group-hover:text-white transition-colors" />
+              <span className="hidden sm:inline">
+                {isExportingPdf ? 'Menyiapkan...' : 'PDF (.pdf)'}
+              </span>
             </button>
 
             <button
@@ -1670,25 +1377,45 @@ export default function App() {
 
       {/* Main Content Area */}
       <main className="flex-1 px-4 sm:px-6 pt-2 pb-28 lg:pb-10 max-w-7xl w-full mx-auto">
-        {sheetsSyncError && activeTab !== 'backup_sync' && (
-          <div className="mb-4 rounded-2xl bg-red-50 border border-red-200 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs text-red-700">
-            <div className="flex items-start gap-2 min-w-0">
-              <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
-              <p className="font-semibold leading-relaxed">
-                Sinkronisasi Google Sheets bermasalah: {sheetsSyncError}
-              </p>
+        {/* Per-Module One-Click Download Bar (Excel + PDF) */}
+        {activeModuleExport && (
+          <div className="mb-4 rounded-2xl bg-white px-4 py-3 shadow-sm border border-[#0B5ED7]/10 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span className="h-8 w-8 rounded-xl bg-[#EBF2FC] text-[#0B5ED7] flex items-center justify-center shrink-0">
+                <Download className="h-4 w-4" />
+              </span>
+              <div className="min-w-0">
+                <p className="text-xs font-extrabold text-[#0B1E45] truncate">
+                  Unduh Laporan {activeModuleExport.label}
+                </p>
+                <p className="text-[11px] text-slate-500 font-mono tabular-nums">
+                  {activeModuleRowCount} baris data siap ekspor satuan
+                </p>
+              </div>
             </div>
-            {allowedTabs.includes('backup_sync') && (
+            <div className="flex items-center gap-2 shrink-0">
               <button
                 type="button"
-                onClick={() => handleSelectTab('backup_sync')}
-                className="min-h-[34px] px-3.5 rounded-full bg-red-600 text-white font-bold hover:bg-red-700 shrink-0"
+                onClick={() => void handleExportActiveModule('excel')}
+                disabled={isExportingModule !== null}
+                className="min-h-[38px] px-3.5 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-sm transition-all active:scale-95 disabled:opacity-60"
               >
-                Periksa Koneksi
+                <FileSpreadsheet className="h-3.5 w-3.5" />
+                <span>{isExportingModule === 'excel' ? 'Menyiapkan...' : 'Excel (.xlsx)'}</span>
               </button>
-            )}
+              <button
+                type="button"
+                onClick={() => void handleExportActiveModule('pdf')}
+                disabled={isExportingModule !== null}
+                className="min-h-[38px] px-3.5 rounded-full bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-sm transition-all active:scale-95 disabled:opacity-60"
+              >
+                <FileText className="h-3.5 w-3.5" />
+                <span>{isExportingModule === 'pdf' ? 'Menyiapkan...' : 'PDF (.pdf)'}</span>
+              </button>
+            </div>
           </div>
         )}
+
         <div key={activeTab} className="animate-kpm-enter">
           {activeTab === 'dashboard' && (
             <DashboardView
@@ -1790,22 +1517,10 @@ export default function App() {
           {activeTab === 'backup_sync' && (
             <BackupSyncView
               data={effectiveData}
-              spreadsheetId={spreadsheetId}
-              onChangeSpreadsheetId={handleChangeSpreadsheetId}
-              appsScriptUrl={appsScriptUrl}
-              syncToken={syncToken}
-              sheetsSyncError={sheetsSyncError}
-              onConnectAppsScript={handleConnectAppsScript}
-              onDisconnectAppsScript={handleDisconnectAppsScript}
-              autoSyncSeconds={autoSyncSeconds}
-              onChangeAutoSyncSeconds={setAutoSyncSeconds}
-              isSyncing={isSyncing}
-              isConnected={isSheetsConnected}
-              onManualSync={() => void refreshData(user, false)}
-              onInitializeDatabase={handleInitializeDatabase}
               onClearAllData={handleClearAllData}
-              onCreateNewSpreadsheet={handleResetStarterData}
+              onLoadStarterData={handleResetStarterData}
               onRestoreBackup={handleRestoreBackup}
+              onNotify={pushToast}
             />
           )}
         </div>
@@ -1948,15 +1663,13 @@ export default function App() {
                 <div className="flex items-center gap-3 min-w-0">
                   <Database className="h-4 w-4 text-[#0B5ED7] shrink-0" />
                   <div className="min-w-0">
-                    <p className="text-xs font-bold text-[#0B1E45]">Sinkronisasi Google Sheets</p>
+                    <p className="text-xs font-bold text-[#0B1E45]">Penyimpanan Data &amp; Akun</p>
                     <p className="text-[11px] text-slate-500 truncate">
-                      {isSheetsConnected
-                        ? `Otomatis Tersinkron ke Sheets · ${effectiveData.lastSyncedAt || 'Siap'}`
-                        : 'Mode Lokal · atur URL Apps Script / VITE_APPS_SCRIPT_URL'}
+                      Tersimpan otomatis di perangkat &amp; server · aman saat refresh
                     </p>
                   </div>
                 </div>
-                <StatusText status={isSheetsConnected ? 'AKTIF' : 'PERLU PEMERIKSAAN'} />
+                <StatusText status="AKTIF" />
               </div>
 
               <div className="rounded-2xl bg-[#F3F7FD] px-4 py-3 flex items-center justify-between gap-3">
@@ -2003,7 +1716,7 @@ export default function App() {
                 >
                   <span className="inline-flex items-center gap-2">
                     <DatabaseBackup className="h-4 w-4 text-[#F96B27]" />
-                    <span>Backup Data &amp; Apps Script</span>
+                    <span>Ekspor Excel, PDF &amp; Backup</span>
                   </span>
                   <ChevronRight className="h-4 w-4 text-slate-400" />
                 </button>

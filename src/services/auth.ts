@@ -49,6 +49,14 @@ function getPersistentStorage(): KeyValueStorage {
 }
 
 function getSessionStorage(): KeyValueStorage {
+  // Gunakan localStorage agar sesi login tetap bertahan saat halaman di-refresh atau tab dibuka ulang
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      return window.localStorage;
+    }
+  } catch {
+    // fallback ke sessionStorage bila localStorage diblokir
+  }
   try {
     if (typeof window !== 'undefined' && window.sessionStorage) {
       return window.sessionStorage;
@@ -184,6 +192,13 @@ export function loadStoredAccounts(storage: KeyValueStorage = getPersistentStora
   } catch {
     return [];
   }
+}
+
+export function replaceStoredAccounts(
+  accounts: StoredUserAccount[],
+  storage: KeyValueStorage = getPersistentStorage()
+): void {
+  storage.setItem(USERS_STORAGE_KEY, JSON.stringify(accounts));
 }
 
 function saveStoredAccounts(accounts: StoredUserAccount[], storage: KeyValueStorage = getPersistentStorage()): void {
@@ -457,6 +472,13 @@ export function deleteLocalAccount(
 
 export function signOutLocal(sessionStore: KeyValueStorage = getSessionStorage()): void {
   sessionStore.removeItem(SESSION_STORAGE_KEY);
+  try {
+    if (typeof window !== 'undefined' && window.sessionStorage) {
+      window.sessionStorage.removeItem(SESSION_STORAGE_KEY);
+    }
+  } catch {
+    // ignore
+  }
 }
 
 export interface TeamAccountPreset {
