@@ -1,0 +1,6 @@
+{
+  "name": "Portal Maintenance KPM Trans",
+  "description": "Sistem manajemen perawatan armada, inspeksi mobil dan pengemudi, evaluasi supir, investigasi kecelakaan, hak akses, backup data, serta sinkronisasi dua arah Google Sheets real-time untuk KPM Trans.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

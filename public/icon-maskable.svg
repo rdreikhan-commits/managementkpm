@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0B5ED7" />
+      <stop offset="100%" stop-color="#003B99" />
+    </linearGradient>
+    <linearGradient id="accent" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#FF8142" />
+      <stop offset="100%" stop-color="#F96B27" />
+    </linearGradient>
+  </defs>
+  <!-- Full-bleed background for Android adaptive icon safe zone -->
+  <rect width="512" height="512" fill="url(#bg)" />
+  <circle cx="430" cy="86" r="145" fill="#1D7BFF" fill-opacity="0.22" />
+  <circle cx="72" cy="442" r="125" fill="#082357" fill-opacity="0.35" />
+  <!-- Centered inside 72% safe zone -->
+  <g transform="translate(141, 126) scale(0.72)">
+    <rect x="20" y="24" width="280" height="174" rx="34" fill="#FFFFFF" />
+    <rect x="44" y="50" width="232" height="80" rx="16" fill="#0B5ED7" />
+    <rect x="44" y="50" width="110" height="80" rx="16" fill="#1D7BFF" fill-opacity="0.45" />
+    <rect x="20" y="146" width="280" height="22" fill="url(#accent)" />
+    <circle cx="68" cy="184" r="10.5" fill="#FDE68A" />
+    <circle cx="252" cy="184" r="10.5" fill="#FDE68A" />
+    <rect x="0" y="64" width="20" height="44" rx="8" fill="#FFFFFF" />
+    <rect x="300" y="64" width="20" height="44" rx="8" fill="#FFFFFF" />
+    <rect x="116" y="176" width="88" height="16" rx="8" fill="#EBF2FC" />
+    <rect x="54" y="196" width="52" height="30" rx="10" fill="#082357" />
+    <rect x="214" y="196" width="52" height="30" rx="10" fill="#082357" />
+    <text x="160" y="308" text-anchor="middle" font-family="Plus Jakarta Sans, Arial, sans-serif" font-weight="800" font-size="68" letter-spacing="6" fill="#FFFFFF">KPM</text>
+    <text x="160" y="346" text-anchor="middle" font-family="Plus Jakarta Sans, Arial, sans-serif" font-weight="700" font-size="24" letter-spacing="8" fill="#FF9C69">TRANS</text>
+  </g>
+</svg>

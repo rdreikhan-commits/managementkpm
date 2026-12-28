@@ -1,0 +1,229 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --kpm-canvas: #EBF2FC;
+    --kpm-surface: #FFFFFF;
+    --kpm-field: #F3F7FD;
+    --kpm-blue: #0B5ED7;
+    --kpm-blue-deep: #003B99;
+    --kpm-navy: #082357;
+    --kpm-orange: #F96B27;
+    --kpm-orange-hover: #E25818;
+    --kpm-ink: #0B1E45;
+  }
+
+  body {
+    font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    background-color: var(--kpm-canvas);
+    color: var(--kpm-ink);
+    margin: 0;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  code, pre, .font-mono {
+    font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Hide horizontal scrollbar while preserving touch swipe */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.pb-safe {
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+}
+
+/* Smooth GPU-accelerated motion primitives */
+@keyframes kpmFadeSlideUp {
+  0% {
+    opacity: 0;
+    transform: translateY(14px) scale(0.99);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes kpmSheetUp {
+  0% {
+    opacity: 0;
+    transform: translateY(32px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes kpmModalPop {
+  0% {
+    opacity: 0;
+    transform: scale(0.94) translateY(10px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes kpmBackdropIn {
+  0% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+@keyframes kpmSoftFloat {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-4px);
+  }
+}
+
+.animate-kpm-enter {
+  animation: kpmFadeSlideUp 380ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+
+.animate-kpm-delay-1 {
+  animation: kpmFadeSlideUp 420ms cubic-bezier(0.16, 1, 0.3, 1) 70ms backwards;
+}
+
+.animate-kpm-delay-2 {
+  animation: kpmFadeSlideUp 440ms cubic-bezier(0.16, 1, 0.3, 1) 140ms backwards;
+}
+
+.animate-kpm-delay-3 {
+  animation: kpmFadeSlideUp 460ms cubic-bezier(0.16, 1, 0.3, 1) 210ms backwards;
+}
+
+.animate-kpm-sheet {
+  animation: kpmSheetUp 300ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-kpm-modal {
+  animation: kpmModalPop 260ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-kpm-backdrop {
+  animation: kpmBackdropIn 200ms ease-out both;
+}
+
+.animate-kpm-float {
+  animation: kpmSoftFloat 4.5s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-kpm-enter,
+  .animate-kpm-delay-1,
+  .animate-kpm-delay-2,
+  .animate-kpm-delay-3,
+  .animate-kpm-sheet,
+  .animate-kpm-modal,
+  .animate-kpm-backdrop,
+  .animate-kpm-float {
+    animation: none !important;
+  }
+}
+
+/* Official Google Sign-In Material Button */
+.gsi-material-button {
+  -moz-user-select: none;
+  -webkit-user-select: none;
+  -ms-user-select: none;
+  -webkit-appearance: none;
+  background-color: #FFFFFF;
+  background-image: none;
+  border: 1.5px solid #CBD9F1;
+  border-radius: 16px;
+  box-sizing: border-box;
+  color: #0B1E45;
+  cursor: pointer;
+  font-family: 'Plus Jakarta Sans', sans-serif;
+  font-size: 14px;
+  font-weight: 700;
+  height: 52px;
+  letter-spacing: 0.1px;
+  outline: none;
+  overflow: hidden;
+  padding: 0 20px;
+  position: relative;
+  text-align: center;
+  transition: background-color 180ms cubic-bezier(0.16, 1, 0.3, 1), border-color 180ms, box-shadow 180ms, transform 150ms;
+  vertical-align: middle;
+  white-space: nowrap;
+  width: auto;
+  max-width: 420px;
+  min-width: min-content;
+}
+
+.gsi-material-button .gsi-material-button-icon {
+  height: 20px;
+  margin-right: 12px;
+  min-width: 20px;
+  width: 20px;
+}
+
+.gsi-material-button .gsi-material-button-content-wrapper {
+  align-items: center;
+  display: flex;
+  flex-direction: row;
+  flex-wrap: nowrap;
+  height: 100%;
+  justify-content: center;
+  position: relative;
+  width: 100%;
+}
+
+.gsi-material-button .gsi-material-button-contents {
+  flex-grow: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: top;
+}
+
+.gsi-material-button .gsi-material-button-state {
+  transition: opacity 180ms;
+  bottom: 0;
+  left: 0;
+  opacity: 0;
+  position: absolute;
+  right: 0;
+  top: 0;
+}
+
+.gsi-material-button:disabled {
+  cursor: not-allowed;
+  background-color: #ffffff80;
+  opacity: 0.65;
+}
+
+.gsi-material-button:not(:disabled):hover {
+  box-shadow: 0 10px 24px rgba(11, 94, 215, 0.16);
+  border-color: #0B5ED7;
+  background-color: #F7FAFF;
+  transform: translateY(-1px);
+}
+
+.gsi-material-button:not(:disabled):active {
+  transform: scale(0.98);
+}
+
+.gsi-material-button:not(:disabled):focus-visible {
+  outline: 2px solid #0B5ED7;
+  outline-offset: 2px;
+}
