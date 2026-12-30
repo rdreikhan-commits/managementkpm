@@ -43,10 +43,10 @@ export const INSPEKSI_MOBIL_ASPEK = [
   'Mesin dan sistem pendingin',
   'Sabuk keselamatan',
   'Wiper',
-  'Accu',
+  'Aki',
   'Indikator check engine',
   'Kebersihan dan kelayakan kabin',
-  'Dokumen Kendaraan',
+  'Dokumen kendaraan',
 ] as const;
 
 export const INSPEKSI_PENGEMUDI_PARAMS = [
