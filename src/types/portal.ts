@@ -23,6 +23,10 @@ export interface VehicleRecord {
   kmTerakhir: number;
   statusKendaraan: 'AKTIF' | 'PERBAIKAN' | string;
   tanggalInput: string;
+  noMesin?: string;
+  masaBerlakuStnk?: string;
+  masaBerlakuKir?: string;
+  masaBerlakuKp?: string;
 }
 
 export interface DriverRecord {
@@ -40,6 +44,7 @@ export interface DriverRecord {
   mulaiBekerja?: string;
   fotoSim?: string;
   fotoKtp?: string;
+  fotoProfil?: string;
 }
 
 export interface RepairRecord {

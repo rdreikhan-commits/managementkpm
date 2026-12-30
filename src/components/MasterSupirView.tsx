@@ -17,6 +17,8 @@ import {
   Briefcase,
   CreditCard,
   FileText,
+  IdCard,
+  Camera,
 } from 'lucide-react';
 import type { PortalData, DriverRecord } from '../types/portal';
 import {
@@ -30,6 +32,7 @@ import {
 } from '../utils/driverUtils';
 import { isAllowedEvidenceMime } from '../services/localStore';
 import { StatusText } from './StatusText';
+import { DriverIdCardModal } from './DriverIdCardModal';
 
 export interface DriverPayload {
   namaSupir: string;
@@ -43,12 +46,14 @@ export interface DriverPayload {
   mulaiBekerja: string;
   fotoSim: string;
   fotoKtp: string;
+  fotoProfil?: string;
 }
 
 interface MasterSupirViewProps {
   data: PortalData;
   canManage?: boolean;
   canDelete?: boolean;
+  initialDriverId?: string | null;
   onAddSupir: (payload: DriverPayload) => void;
   onUpdateSupir?: (driver: DriverRecord, payload: DriverPayload) => void;
   onDeleteSupir?: (driver: DriverRecord) => void;
@@ -162,13 +167,15 @@ export const MasterSupirView: React.FC<MasterSupirViewProps> = ({
   data,
   canManage = true,
   canDelete = true,
+  initialDriverId = null,
   onAddSupir,
   onUpdateSupir,
   onDeleteSupir,
   onToggleStatus,
 }) => {
   const [editingDriver, setEditingDriver] = useState<DriverRecord | null>(null);
-  const [selectedDriverId, setSelectedDriverId] = useState<string | null>(null);
+  const [selectedDriverId, setSelectedDriverId] = useState<string | null>(initialDriverId);
+  const [idCardDriver, setIdCardDriver] = useState<DriverRecord | null>(null);
 
   const [namaSupir, setNamaSupir] = useState('');
   const [noHp, setNoHp] = useState('');
@@ -179,10 +186,11 @@ export const MasterSupirView: React.FC<MasterSupirViewProps> = ({
   const [mulaiBekerja, setMulaiBekerja] = useState('');
   const [fotoSim, setFotoSim] = useState('');
   const [fotoKtp, setFotoKtp] = useState('');
+  const [fotoProfil, setFotoProfil] = useState('');
   const [alamat, setAlamat] = useState('');
   const [statusSupir, setStatusSupir] = useState<'AKTIF' | 'NONAKTIF'>('AKTIF');
   const [docError, setDocError] = useState<string | null>(null);
-  const [isUploadingDoc, setIsUploadingDoc] = useState<'sim' | 'ktp' | null>(null);
+  const [isUploadingDoc, setIsUploadingDoc] = useState<'sim' | 'ktp' | 'profil' | null>(null);
 
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [search, setSearch] = useState('');
@@ -190,6 +198,7 @@ export const MasterSupirView: React.FC<MasterSupirViewProps> = ({
 
   const simFileRef = useRef<HTMLInputElement>(null);
   const ktpFileRef = useRef<HTMLInputElement>(null);
+  const profilFileRef = useRef<HTMLInputElement>(null);
 
   const selectedDriver = useMemo(
     () => (selectedDriverId ? data.supir.find((d) => d.idSupir === selectedDriverId) || null : null),
@@ -207,6 +216,7 @@ export const MasterSupirView: React.FC<MasterSupirViewProps> = ({
     setMulaiBekerja('');
     setFotoSim('');
     setFotoKtp('');
+    setFotoProfil('');
     setAlamat('');
     setStatusSupir('AKTIF');
     setDocError(null);
@@ -223,6 +233,7 @@ export const MasterSupirView: React.FC<MasterSupirViewProps> = ({
     setMulaiBekerja(toInputDateValue(d.mulaiBekerja));
     setFotoSim(d.fotoSim || '');
     setFotoKtp(d.fotoKtp || '');
+    setFotoProfil(d.fotoProfil || '');
     setAlamat(d.alamat || '');
     setStatusSupir(d.statusSupir === 'NONAKTIF' ? 'NONAKTIF' : 'AKTIF');
     setDocError(null);
@@ -241,10 +252,15 @@ export const MasterSupirView: React.FC<MasterSupirViewProps> = ({
     }
   };
 
-  const handleUploadDoc = async (kind: 'sim' | 'ktp', file?: File | null) => {
+  const handleUploadDoc = async (kind: 'sim' | 'ktp' | 'profil', file?: File | null) => {
     if (!file) return;
     setDocError(null);
-    if (!isAllowedEvidenceMime(file.type)) {
+    if (kind === 'profil') {
+      if (!/^image\/(jpeg|png|webp)$/i.test(file.type)) {
+        setDocError('Foto profil harus berupa gambar JPG, PNG, atau WEBP.');
+        return;
+      }
+    } else if (!isAllowedEvidenceMime(file.type)) {
       setDocError('Format file harus JPG, PNG, WEBP, atau PDF (SVG tidak diizinkan).');
       return;
     }
@@ -252,18 +268,20 @@ export const MasterSupirView: React.FC<MasterSupirViewProps> = ({
     try {
       let value = '';
       if (file.type.startsWith('image/')) {
-        value = await compressImageToDataUrl(file);
+        value = await compressImageToDataUrl(file, kind === 'profil' ? 380 : 640, kind === 'profil' ? 0.72 : 0.65);
       } else {
         value = `lampiran://${kind}/${file.name}`;
       }
       if (kind === 'sim') setFotoSim(value);
-      else setFotoKtp(value);
+      else if (kind === 'ktp') setFotoKtp(value);
+      else setFotoProfil(value);
     } catch (err) {
       setDocError(err instanceof Error ? err.message : 'Gagal memproses file dokumen.');
     } finally {
       setIsUploadingDoc(null);
       if (kind === 'sim' && simFileRef.current) simFileRef.current.value = '';
       if (kind === 'ktp' && ktpFileRef.current) ktpFileRef.current.value = '';
+      if (kind === 'profil' && profilFileRef.current) profilFileRef.current.value = '';
     }
   };
 
@@ -291,6 +309,7 @@ export const MasterSupirView: React.FC<MasterSupirViewProps> = ({
       mulaiBekerja: mulaiBekerja ? formatDisplayDate(mulaiBekerja) : '',
       fotoSim: fotoSim.trim(),
       fotoKtp: fotoKtp.trim(),
+      fotoProfil: fotoProfil.trim(),
     };
     if (editingDriver && onUpdateSupir) {
       onUpdateSupir(editingDriver, payload);
@@ -546,8 +565,58 @@ export const MasterSupirView: React.FC<MasterSupirViewProps> = ({
             </div>
           </div>
 
-          {/* Upload SIM & KTP */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-slate-100">
+          {/* Upload Foto Profil, SIM & KTP */}
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-2 border-t border-slate-100">
+            {/* Upload Foto Profil (untuk ID Card) */}
+            <div className="rounded-2xl bg-[#EBF2FC]/70 p-4 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <label className="text-xs font-extrabold text-[#003B99] flex items-center gap-1.5">
+                  <Camera className="h-3.5 w-3.5" />
+                  <span>Foto Profil (ID Card)</span>
+                </label>
+                {fotoProfil && (
+                  <button
+                    type="button"
+                    onClick={() => setFotoProfil('')}
+                    className="text-[11px] font-bold text-red-600 hover:underline"
+                  >
+                    Hapus
+                  </button>
+                )}
+              </div>
+              <div className="flex items-center gap-3">
+                {isInlineSafeImage(fotoProfil) ? (
+                  <img
+                    src={fotoProfil}
+                    alt="Foto Profil"
+                    className="h-16 w-16 rounded-2xl object-cover border-2 border-[#0B5ED7] bg-white shrink-0"
+                  />
+                ) : (
+                  <div className="h-16 w-16 rounded-2xl bg-white border border-dashed border-[#0B5ED7]/40 text-[#0B5ED7] flex items-center justify-center text-xs font-extrabold shrink-0">
+                    {getInitials(namaSupir || 'SP')}
+                  </div>
+                )}
+                <div className="min-w-0 space-y-1.5">
+                  <input
+                    ref={profilFileRef}
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    className="hidden"
+                    onChange={(e) => void handleUploadDoc('profil', e.target.files?.[0])}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => profilFileRef.current?.click()}
+                    disabled={isUploadingDoc === 'profil'}
+                    className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 rounded-xl bg-[#0B5ED7] hover:bg-[#003B99] text-white text-xs font-bold whitespace-nowrap"
+                  >
+                    <Upload className="h-3.5 w-3.5" />
+                    <span>{isUploadingDoc === 'profil' ? '...' : 'Upload Foto'}</span>
+                  </button>
+                  <p className="text-[10px] text-slate-600">Tampil otomatis di ID Card</p>
+                </div>
+              </div>
+            </div>
             {/* Upload SIM */}
             <div className="rounded-2xl bg-[#F3F7FD] p-4 space-y-2.5">
               <div className="flex items-center justify-between gap-2">
@@ -744,9 +813,17 @@ export const MasterSupirView: React.FC<MasterSupirViewProps> = ({
                 >
                   <div className="flex items-center justify-between gap-3">
                     <div className="flex items-center gap-3 min-w-0">
-                      <span className="h-11 w-11 rounded-full bg-[#EBF2FC] text-[#0B5ED7] flex items-center justify-center shrink-0 text-xs font-extrabold">
-                        {getInitials(d.namaSupir)}
-                      </span>
+                      {isInlineSafeImage(d.fotoProfil) ? (
+                        <img
+                          src={d.fotoProfil}
+                          alt={d.namaSupir}
+                          className="h-11 w-11 rounded-full object-cover border-2 border-[#EBF2FC] shrink-0"
+                        />
+                      ) : (
+                        <span className="h-11 w-11 rounded-full bg-[#EBF2FC] text-[#0B5ED7] flex items-center justify-center shrink-0 text-xs font-extrabold">
+                          {getInitials(d.namaSupir)}
+                        </span>
+                      )}
                       <div className="min-w-0">
                         <p className="text-sm font-extrabold text-[#0B1E45] truncate">
                           {d.namaSupir}
@@ -771,9 +848,16 @@ export const MasterSupirView: React.FC<MasterSupirViewProps> = ({
                       </div>
                     </div>
                   </div>
-                  {(canManage || canDelete) && (
-                    <div className="flex items-center gap-2 pl-14" onClick={(e) => e.stopPropagation()}>
-                      {canManage && (
+                  <div className="flex items-center gap-2 pl-14 flex-wrap" onClick={(e) => e.stopPropagation()}>
+                    <button
+                      type="button"
+                      onClick={() => setIdCardDriver(d)}
+                      className="inline-flex items-center gap-1 min-h-[36px] px-3 py-1.5 text-[11px] font-bold bg-[#082357] hover:bg-[#0B5ED7] text-white rounded-full transition-colors"
+                    >
+                      <IdCard className="h-3.5 w-3.5" />
+                      <span>ID Card</span>
+                    </button>
+                    {canManage && (
                         <>
                           <button
                             type="button"
@@ -794,18 +878,17 @@ export const MasterSupirView: React.FC<MasterSupirViewProps> = ({
                           </button>
                         </>
                       )}
-                      {canDelete && onDeleteSupir && (
-                        <button
-                          type="button"
-                          onClick={() => onDeleteSupir(d)}
-                          aria-label={`Hapus supir ${d.namaSupir}`}
-                          className="h-9 w-9 rounded-full bg-red-50 hover:bg-red-600 text-red-600 hover:text-white inline-flex items-center justify-center transition-colors ml-auto"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
-                      )}
-                    </div>
-                  )}
+                    {canDelete && onDeleteSupir && (
+                      <button
+                        type="button"
+                        onClick={() => onDeleteSupir(d)}
+                        aria-label={`Hapus supir ${d.namaSupir}`}
+                        className="h-9 w-9 rounded-full bg-red-50 hover:bg-red-600 text-red-600 hover:text-white inline-flex items-center justify-center transition-colors ml-auto"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
                 </div>
               );
             })
@@ -824,15 +907,13 @@ export const MasterSupirView: React.FC<MasterSupirViewProps> = ({
                 <th className="px-4 py-3.5 whitespace-nowrap">Berlaku SIM</th>
                 <th className="px-4 py-3.5 whitespace-nowrap">Masa Kerja</th>
                 <th className="px-4 py-3.5 whitespace-nowrap">Status</th>
-                {(canManage || canDelete) && (
-                  <th className="px-4 py-3.5 whitespace-nowrap text-right">Aksi</th>
-                )}
+                <th className="px-4 py-3.5 whitespace-nowrap text-right">Aksi</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-xs">
               {filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={canManage || canDelete ? 8 : 7} className="px-6 py-10 text-center text-slate-500">
+                  <td colSpan={8} className="px-6 py-10 text-center text-slate-500">
                     Belum ada data supir.
                   </td>
                 </tr>
@@ -851,14 +932,29 @@ export const MasterSupirView: React.FC<MasterSupirViewProps> = ({
                         {d.idSupir}
                       </td>
                       <td className="px-4 py-3.5 whitespace-nowrap">
-                        <div className="font-extrabold text-[#0B5ED7]">{d.namaSupir}</div>
-                        {(hasSimDoc || hasKtpDoc) && (
-                          <div className="text-[10px] font-bold text-emerald-700">
-                            Berkas: {hasSimDoc && 'SIM'}
-                            {hasSimDoc && hasKtpDoc && ', '}
-                            {hasKtpDoc && 'KTP'}
+                        <div className="flex items-center gap-2.5">
+                          {isInlineSafeImage(d.fotoProfil) ? (
+                            <img
+                              src={d.fotoProfil}
+                              alt={d.namaSupir}
+                              className="h-8 w-8 rounded-full object-cover border border-slate-200 shrink-0"
+                            />
+                          ) : (
+                            <span className="h-8 w-8 rounded-full bg-[#EBF2FC] text-[#0B5ED7] flex items-center justify-center text-[10px] font-extrabold shrink-0">
+                              {getInitials(d.namaSupir)}
+                            </span>
+                          )}
+                          <div>
+                            <div className="font-extrabold text-[#0B5ED7]">{d.namaSupir}</div>
+                            {(hasSimDoc || hasKtpDoc) && (
+                              <div className="text-[10px] font-bold text-emerald-700">
+                                Berkas: {hasSimDoc && 'SIM'}
+                                {hasSimDoc && hasKtpDoc && ', '}
+                                {hasKtpDoc && 'KTP'}
+                              </div>
+                            )}
                           </div>
-                        )}
+                        </div>
                       </td>
                       <td className="px-4 py-3.5 font-mono text-slate-700 whitespace-nowrap">
                         {d.noHp}
@@ -877,13 +973,22 @@ export const MasterSupirView: React.FC<MasterSupirViewProps> = ({
                       <td className="px-4 py-3.5 whitespace-nowrap">
                         <StatusText status={d.statusSupir} />
                       </td>
-                      {(canManage || canDelete) && (
-                        <td
-                          className="px-4 py-3.5 text-right whitespace-nowrap"
-                          onClick={(e) => e.stopPropagation()}
-                        >
-                          <div className="inline-flex items-center gap-1.5">
-                            {canManage && (
+                      <td
+                        className="px-4 py-3.5 text-right whitespace-nowrap"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setIdCardDriver(d)}
+                            aria-label={`ID Card ${d.namaSupir}`}
+                            title="Lihat & Download ID Card"
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-bold bg-[#082357] hover:bg-[#0B5ED7] text-white rounded-full transition-colors"
+                          >
+                            <IdCard className="h-3.5 w-3.5" />
+                            <span>ID</span>
+                          </button>
+                          {canManage && (
                               <>
                                 <button
                                   type="button"
@@ -904,20 +1009,19 @@ export const MasterSupirView: React.FC<MasterSupirViewProps> = ({
                                 </button>
                               </>
                             )}
-                            {canDelete && onDeleteSupir && (
-                              <button
-                                type="button"
-                                onClick={() => onDeleteSupir(d)}
-                                aria-label={`Hapus supir ${d.namaSupir}`}
-                                title="Hapus supir"
-                                className="h-8 w-8 rounded-full bg-red-50 hover:bg-red-600 text-red-600 hover:text-white inline-flex items-center justify-center transition-colors"
-                              >
-                                <Trash2 className="h-3.5 w-3.5" />
-                              </button>
-                            )}
-                          </div>
-                        </td>
-                      )}
+                          {canDelete && onDeleteSupir && (
+                            <button
+                              type="button"
+                              onClick={() => onDeleteSupir(d)}
+                              aria-label={`Hapus supir ${d.namaSupir}`}
+                              title="Hapus supir"
+                              className="h-8 w-8 rounded-full bg-red-50 hover:bg-red-600 text-red-600 hover:text-white inline-flex items-center justify-center transition-colors"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </td>
                     </tr>
                   );
                 })
@@ -943,9 +1047,17 @@ export const MasterSupirView: React.FC<MasterSupirViewProps> = ({
             <div className="mx-auto mb-1 h-1.5 w-12 rounded-full bg-[#EBF2FC] sm:hidden" />
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-center gap-3.5 min-w-0">
-                <div className="h-14 w-14 rounded-full bg-gradient-to-br from-[#082357] to-[#0B5ED7] text-white flex items-center justify-center text-lg font-extrabold shrink-0">
-                  {getInitials(selectedDriver.namaSupir)}
-                </div>
+                {isInlineSafeImage(selectedDriver.fotoProfil) ? (
+                  <img
+                    src={selectedDriver.fotoProfil}
+                    alt={selectedDriver.namaSupir}
+                    className="h-14 w-14 rounded-full object-cover border-2 border-[#0B5ED7] shrink-0"
+                  />
+                ) : (
+                  <div className="h-14 w-14 rounded-full bg-gradient-to-br from-[#082357] to-[#0B5ED7] text-white flex items-center justify-center text-lg font-extrabold shrink-0">
+                    {getInitials(selectedDriver.namaSupir)}
+                  </div>
+                )}
                 <div className="min-w-0">
                   <p className="text-xs font-mono text-slate-500">{selectedDriver.idSupir}</p>
                   <h2 className="text-xl font-extrabold text-[#0B1E45] truncate">
@@ -1057,9 +1169,16 @@ export const MasterSupirView: React.FC<MasterSupirViewProps> = ({
             </div>
 
             {/* Action Buttons */}
-            {(canManage || canDelete) && (
-              <div className="flex flex-wrap items-center gap-2.5 pt-3 border-t border-slate-100">
-                {canManage && (
+            <div className="flex flex-wrap items-center gap-2.5 pt-3 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setIdCardDriver(selectedDriver)}
+                className="inline-flex items-center gap-1.5 min-h-[44px] px-5 py-2 text-xs font-bold text-white bg-[#082357] hover:bg-[#0B1E45] rounded-full transition-colors"
+              >
+                <IdCard className="h-4 w-4" />
+                <span>Cetak / Download ID Card</span>
+              </button>
+              {canManage && (
                   <>
                     <button
                       type="button"
@@ -1086,25 +1205,28 @@ export const MasterSupirView: React.FC<MasterSupirViewProps> = ({
                     </button>
                   </>
                 )}
-                {canDelete && onDeleteSupir && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const target = selectedDriver;
-                      setSelectedDriverId(null);
-                      onDeleteSupir(target);
-                    }}
-                    className="inline-flex items-center gap-1.5 min-h-[44px] px-4 py-2 text-xs font-bold bg-red-50 hover:bg-red-600 text-red-700 hover:text-white rounded-full transition-colors ml-auto"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                    <span>Hapus</span>
-                  </button>
-                )}
-              </div>
-            )}
+              {canDelete && onDeleteSupir && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = selectedDriver;
+                    setSelectedDriverId(null);
+                    onDeleteSupir(target);
+                  }}
+                  className="inline-flex items-center gap-1.5 min-h-[44px] px-4 py-2 text-xs font-bold bg-red-50 hover:bg-red-600 text-red-700 hover:text-white rounded-full transition-colors ml-auto"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  <span>Hapus</span>
+                </button>
+              )}
+            </div>
           </div>
         </div>,
         document.body
+      )}
+
+      {idCardDriver && (
+        <DriverIdCardModal driver={idCardDriver} onClose={() => setIdCardDriver(null)} />
       )}
     </div>
   );

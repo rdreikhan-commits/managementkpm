@@ -54,6 +54,10 @@ function getAllPortalTabRows(data: PortalData): Record<string, (string | number)
       v.kmTerakhir,
       v.statusKendaraan,
       v.tanggalInput,
+      v.noMesin || '',
+      v.masaBerlakuStnk || '',
+      v.masaBerlakuKir || '',
+      v.masaBerlakuKp || '',
     ]),
     [SHEET_NAMES.MASTER_SUPIR]: data.supir.map((d) => [
       d.idSupir,
@@ -69,6 +73,7 @@ function getAllPortalTabRows(data: PortalData): Record<string, (string | number)
       d.mulaiBekerja || '',
       d.fotoSim || '',
       d.fotoKtp || '',
+      d.fotoProfil || '',
     ]),
     [SHEET_NAMES.DATA_PERBAIKAN]: data.perbaikan.map((r) => [
       r.idPerbaikan,

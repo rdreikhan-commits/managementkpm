@@ -84,7 +84,7 @@ function buildModuleTables(data: PortalData, key: SingleExportSheetKey): ModuleP
         {
           title: 'MASTER KENDARAAN / ARMADA',
           summary: `Total: ${data.kendaraan.length} unit · Aktif: ${aktif} · Perbaikan: ${perbaikan}`,
-          head: ['ID', 'No. Polisi', 'No. Body', 'Merk / Tipe', 'Tahun', 'No. Rangka', 'KM Terakhir', 'Status', 'Tgl Input'],
+          head: ['ID', 'No. Polisi', 'No. Body', 'Merk / Tipe', 'Tahun', 'No. Rangka', 'No. Mesin', 'KM Terakhir', 'STNK', 'KIR', 'KP', 'Status'],
           body: data.kendaraan.map((v) => [
             v.idKendaraan,
             v.noPolisi,
@@ -92,9 +92,12 @@ function buildModuleTables(data: PortalData, key: SingleExportSheetKey): ModuleP
             `${v.merk} ${v.tipe}`.trim(),
             v.tahun,
             v.noRangka || '-',
+            v.noMesin || '-',
             v.kmTerakhir.toLocaleString('id-ID'),
+            v.masaBerlakuStnk || '-',
+            v.masaBerlakuKir || '-',
+            v.masaBerlakuKp || '-',
             v.statusKendaraan,
-            v.tanggalInput || '-',
           ]),
         },
       ];

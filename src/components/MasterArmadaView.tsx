@@ -14,10 +14,13 @@ import {
   AlertTriangle,
   Gauge,
   Calendar,
+  QrCode,
 } from 'lucide-react';
 import type { PortalData, VehicleRecord } from '../types/portal';
 import { formatRupiah } from '../services/sheetsApi';
+import { formatDisplayDate, getSimExpiryDays, toInputDateValue } from '../utils/driverUtils';
 import { StatusText } from './StatusText';
+import { VehicleQrModal } from './VehicleQrModal';
 
 export interface VehiclePayload {
   noPolisi: string;
@@ -26,6 +29,10 @@ export interface VehiclePayload {
   tipe: string;
   tahun: string;
   noRangka: string;
+  noMesin?: string;
+  masaBerlakuStnk?: string;
+  masaBerlakuKir?: string;
+  masaBerlakuKp?: string;
   kmTerakhir: number;
   statusKendaraan: 'AKTIF' | 'PERBAIKAN';
 }
@@ -56,6 +63,7 @@ export const MasterArmadaView: React.FC<MasterArmadaViewProps> = ({
 }) => {
   const [editingVehicle, setEditingVehicle] = useState<VehicleRecord | null>(null);
   const [selectedVehicleId, setSelectedVehicleId] = useState<string | null>(null);
+  const [qrVehicle, setQrVehicle] = useState<VehicleRecord | null>(null);
 
   const [noPolisi, setNoPolisi] = useState('');
   const [noBody, setNoBody] = useState('');
@@ -63,6 +71,10 @@ export const MasterArmadaView: React.FC<MasterArmadaViewProps> = ({
   const [tipe, setTipe] = useState('HiAce Commuter');
   const [tahun, setTahun] = useState('2024');
   const [noRangka, setNoRangka] = useState('');
+  const [noMesin, setNoMesin] = useState('');
+  const [masaBerlakuStnk, setMasaBerlakuStnk] = useState('');
+  const [masaBerlakuKir, setMasaBerlakuKir] = useState('');
+  const [masaBerlakuKp, setMasaBerlakuKp] = useState('');
   const [kmTerakhir, setKmTerakhir] = useState('0');
   const [statusKendaraan, setStatusKendaraan] = useState<'AKTIF' | 'PERBAIKAN'>('AKTIF');
   const [isFormOpen, setIsFormOpen] = useState(false);
@@ -82,6 +94,10 @@ export const MasterArmadaView: React.FC<MasterArmadaViewProps> = ({
     setTipe('HiAce Commuter');
     setTahun('2024');
     setNoRangka('');
+    setNoMesin('');
+    setMasaBerlakuStnk('');
+    setMasaBerlakuKir('');
+    setMasaBerlakuKp('');
     setKmTerakhir('0');
     setStatusKendaraan('AKTIF');
   };
@@ -94,6 +110,10 @@ export const MasterArmadaView: React.FC<MasterArmadaViewProps> = ({
     setTipe(v.tipe);
     setTahun(v.tahun);
     setNoRangka(v.noRangka);
+    setNoMesin(v.noMesin || '');
+    setMasaBerlakuStnk(toInputDateValue(v.masaBerlakuStnk));
+    setMasaBerlakuKir(toInputDateValue(v.masaBerlakuKir));
+    setMasaBerlakuKp(toInputDateValue(v.masaBerlakuKp));
     setKmTerakhir(String(v.kmTerakhir || 0));
     setStatusKendaraan(v.statusKendaraan === 'PERBAIKAN' ? 'PERBAIKAN' : 'AKTIF');
     setSelectedVehicleId(null);
@@ -121,6 +141,10 @@ export const MasterArmadaView: React.FC<MasterArmadaViewProps> = ({
       tipe: tipe.trim(),
       tahun: tahun.trim(),
       noRangka: noRangka.trim(),
+      noMesin: noMesin.trim(),
+      masaBerlakuStnk: masaBerlakuStnk ? formatDisplayDate(masaBerlakuStnk) : '',
+      masaBerlakuKir: masaBerlakuKir ? formatDisplayDate(masaBerlakuKir) : '',
+      masaBerlakuKp: masaBerlakuKp ? formatDisplayDate(masaBerlakuKp) : '',
       kmTerakhir: Number(kmTerakhir) || 0,
       statusKendaraan,
     };
@@ -143,10 +167,31 @@ export const MasterArmadaView: React.FC<MasterArmadaViewProps> = ({
         v.noBody.toLowerCase().includes(q) ||
         v.noPolisi.toLowerCase().includes(q) ||
         v.merk.toLowerCase().includes(q) ||
-        v.tipe.toLowerCase().includes(q)
+        v.tipe.toLowerCase().includes(q) ||
+        (v.noMesin || '').toLowerCase().includes(q)
       );
     });
   }, [data.kendaraan, search, filter]);
+
+  const renderDocExpiryNote = (dateStr?: string) => {
+    const days = getSimExpiryDays(dateStr);
+    if (days === null) return null;
+    if (days < 0) {
+      return (
+        <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-red-600">
+          <AlertTriangle className="h-3 w-3" /> Kadaluarsa
+        </span>
+      );
+    }
+    if (days <= 60) {
+      return (
+        <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-[#F96B27]">
+          <AlertTriangle className="h-3 w-3" /> {days} hr lagi
+        </span>
+      );
+    }
+    return null;
+  };
 
   const activeCount = data.kendaraan.filter((v) => v.statusKendaraan === 'AKTIF').length;
   const repairCount = data.kendaraan.filter((v) => v.statusKendaraan === 'PERBAIKAN').length;
@@ -298,6 +343,55 @@ export const MasterArmadaView: React.FC<MasterArmadaViewProps> = ({
               />
             </div>
             <div>
+              <label htmlFor="armada-mesin" className="block text-xs font-bold text-slate-700 mb-1.5">
+                No Mesin
+              </label>
+              <input
+                id="armada-mesin"
+                type="text"
+                value={noMesin}
+                onChange={(e) => setNoMesin(e.target.value)}
+                placeholder="1GD-FTV..."
+                className={`${INPUT_CLASS} font-mono uppercase`}
+              />
+            </div>
+            <div>
+              <label htmlFor="armada-stnk" className="block text-xs font-bold text-slate-700 mb-1.5">
+                Masa Berlaku STNK
+              </label>
+              <input
+                id="armada-stnk"
+                type="date"
+                value={masaBerlakuStnk}
+                onChange={(e) => setMasaBerlakuStnk(e.target.value)}
+                className={`${INPUT_CLASS} font-mono`}
+              />
+            </div>
+            <div>
+              <label htmlFor="armada-kir" className="block text-xs font-bold text-slate-700 mb-1.5">
+                Masa Berlaku KIR
+              </label>
+              <input
+                id="armada-kir"
+                type="date"
+                value={masaBerlakuKir}
+                onChange={(e) => setMasaBerlakuKir(e.target.value)}
+                className={`${INPUT_CLASS} font-mono`}
+              />
+            </div>
+            <div>
+              <label htmlFor="armada-kp" className="block text-xs font-bold text-slate-700 mb-1.5">
+                Masa Berlaku KP
+              </label>
+              <input
+                id="armada-kp"
+                type="date"
+                value={masaBerlakuKp}
+                onChange={(e) => setMasaBerlakuKp(e.target.value)}
+                className={`${INPUT_CLASS} font-mono`}
+              />
+            </div>
+            <div>
               <label htmlFor="armada-km" className="block text-xs font-bold text-slate-700 mb-1.5">
                 KM Terakhir
               </label>
@@ -426,15 +520,41 @@ export const MasterArmadaView: React.FC<MasterArmadaViewProps> = ({
                         <p className="text-[11px] text-slate-500 truncate mt-0.5">
                           {v.merk} {v.tipe} ({v.tahun}) · {v.kmTerakhir.toLocaleString('id-ID')} km
                         </p>
+                        {(v.masaBerlakuStnk || v.masaBerlakuKir || v.masaBerlakuKp) && (
+                          <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[10px] font-mono text-slate-600">
+                            {v.masaBerlakuStnk && (
+                              <span className="inline-flex items-center gap-1">
+                                STNK: {formatDisplayDate(v.masaBerlakuStnk)} {renderDocExpiryNote(v.masaBerlakuStnk)}
+                              </span>
+                            )}
+                            {v.masaBerlakuKir && (
+                              <span className="inline-flex items-center gap-1">
+                                KIR: {formatDisplayDate(v.masaBerlakuKir)} {renderDocExpiryNote(v.masaBerlakuKir)}
+                              </span>
+                            )}
+                            {v.masaBerlakuKp && (
+                              <span className="inline-flex items-center gap-1">
+                                KP: {formatDisplayDate(v.masaBerlakuKp)} {renderDocExpiryNote(v.masaBerlakuKp)}
+                              </span>
+                            )}
+                          </div>
+                        )}
                         <div className="mt-1">
                           <StatusText status={v.statusKendaraan} />
                         </div>
                       </div>
                     </div>
                   </div>
-                  {(canManage || canDelete) && (
-                    <div className="flex items-center gap-2 pl-14" onClick={(e) => e.stopPropagation()}>
-                      {canManage && (
+                  <div className="flex items-center gap-2 pl-14 flex-wrap" onClick={(e) => e.stopPropagation()}>
+                    <button
+                      type="button"
+                      onClick={() => setQrVehicle(v)}
+                      className="inline-flex items-center gap-1 min-h-[36px] px-3 py-1.5 text-[11px] font-bold bg-[#082357] hover:bg-[#0B5ED7] text-white rounded-full transition-colors"
+                    >
+                      <QrCode className="h-3.5 w-3.5" />
+                      <span>QR</span>
+                    </button>
+                    {canManage && (
                         <>
                           <button
                             type="button"
@@ -455,18 +575,17 @@ export const MasterArmadaView: React.FC<MasterArmadaViewProps> = ({
                           </button>
                         </>
                       )}
-                      {canDelete && onDeleteKendaraan && (
-                        <button
-                          type="button"
-                          onClick={() => onDeleteKendaraan(v)}
-                          aria-label={`Hapus armada ${v.noBody}`}
-                          className="h-9 w-9 rounded-full bg-red-50 hover:bg-red-600 text-red-600 hover:text-white inline-flex items-center justify-center transition-colors ml-auto"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
-                      )}
-                    </div>
-                  )}
+                    {canDelete && onDeleteKendaraan && (
+                      <button
+                        type="button"
+                        onClick={() => onDeleteKendaraan(v)}
+                        aria-label={`Hapus armada ${v.noBody}`}
+                        className="h-9 w-9 rounded-full bg-red-50 hover:bg-red-600 text-red-600 hover:text-white inline-flex items-center justify-center transition-colors ml-auto"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
                 </div>
               );
             })
@@ -484,16 +603,15 @@ export const MasterArmadaView: React.FC<MasterArmadaViewProps> = ({
                 <th className="px-4 py-3.5 whitespace-nowrap">Merk / Tipe</th>
                 <th className="px-4 py-3.5 whitespace-nowrap">Tahun</th>
                 <th className="px-4 py-3.5 whitespace-nowrap text-right">KM Terakhir</th>
+                <th className="px-4 py-3.5 whitespace-nowrap">Masa Berlaku</th>
                 <th className="px-4 py-3.5 whitespace-nowrap">Status</th>
-                {(canManage || canDelete) && (
-                  <th className="px-4 py-3.5 whitespace-nowrap text-right">Aksi</th>
-                )}
+                <th className="px-4 py-3.5 whitespace-nowrap text-right">Aksi</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-xs">
               {filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={canManage || canDelete ? 8 : 7} className="px-6 py-10 text-center text-slate-500">
+                  <td colSpan={9} className="px-6 py-10 text-center text-slate-500">
                     Belum ada data armada.
                   </td>
                 </tr>
@@ -525,15 +643,47 @@ export const MasterArmadaView: React.FC<MasterArmadaViewProps> = ({
                         {v.kmTerakhir.toLocaleString('id-ID')} km
                       </td>
                       <td className="px-4 py-3.5 whitespace-nowrap">
+                        {v.masaBerlakuStnk || v.masaBerlakuKir || v.masaBerlakuKp ? (
+                          <div className="space-y-0.5 text-[10px] font-mono text-slate-600">
+                            <div className="flex items-center gap-1.5">
+                              <span className="font-sans font-bold text-slate-500 w-9">STNK</span>
+                              <span>{v.masaBerlakuStnk ? formatDisplayDate(v.masaBerlakuStnk) : '-'}</span>
+                              {renderDocExpiryNote(v.masaBerlakuStnk)}
+                            </div>
+                            <div className="flex items-center gap-1.5">
+                              <span className="font-sans font-bold text-slate-500 w-9">KIR</span>
+                              <span>{v.masaBerlakuKir ? formatDisplayDate(v.masaBerlakuKir) : '-'}</span>
+                              {renderDocExpiryNote(v.masaBerlakuKir)}
+                            </div>
+                            <div className="flex items-center gap-1.5">
+                              <span className="font-sans font-bold text-slate-500 w-9">KP</span>
+                              <span>{v.masaBerlakuKp ? formatDisplayDate(v.masaBerlakuKp) : '-'}</span>
+                              {renderDocExpiryNote(v.masaBerlakuKp)}
+                            </div>
+                          </div>
+                        ) : (
+                          <span className="text-[11px] text-slate-400">-</span>
+                        )}
+                      </td>
+                      <td className="px-4 py-3.5 whitespace-nowrap">
                         <StatusText status={v.statusKendaraan} />
                       </td>
-                      {(canManage || canDelete) && (
-                        <td
-                          className="px-4 py-3.5 text-right whitespace-nowrap"
-                          onClick={(e) => e.stopPropagation()}
-                        >
-                          <div className="inline-flex items-center gap-1.5">
-                            {canManage && (
+                      <td
+                        className="px-4 py-3.5 text-right whitespace-nowrap"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setQrVehicle(v)}
+                            aria-label={`QR Code armada ${v.noBody}`}
+                            title="Stiker QR Code Unit"
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-bold bg-[#082357] hover:bg-[#0B5ED7] text-white rounded-full transition-colors"
+                          >
+                            <QrCode className="h-3.5 w-3.5" />
+                            <span>QR</span>
+                          </button>
+                          {canManage && (
                               <>
                                 <button
                                   type="button"
@@ -554,20 +704,19 @@ export const MasterArmadaView: React.FC<MasterArmadaViewProps> = ({
                                 </button>
                               </>
                             )}
-                            {canDelete && onDeleteKendaraan && (
-                              <button
-                                type="button"
-                                onClick={() => onDeleteKendaraan(v)}
-                                aria-label={`Hapus armada ${v.noBody}`}
-                                title="Hapus armada"
-                                className="h-8 w-8 rounded-full bg-red-50 hover:bg-red-600 text-red-600 hover:text-white inline-flex items-center justify-center transition-colors"
-                              >
-                                <Trash2 className="h-3.5 w-3.5" />
-                              </button>
-                            )}
-                          </div>
-                        </td>
-                      )}
+                          {canDelete && onDeleteKendaraan && (
+                            <button
+                              type="button"
+                              onClick={() => onDeleteKendaraan(v)}
+                              aria-label={`Hapus armada ${v.noBody}`}
+                              title="Hapus armada"
+                              className="h-8 w-8 rounded-full bg-red-50 hover:bg-red-600 text-red-600 hover:text-white inline-flex items-center justify-center transition-colors"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </td>
                     </tr>
                   );
                 })
@@ -641,10 +790,16 @@ export const MasterArmadaView: React.FC<MasterArmadaViewProps> = ({
                   {selectedVehicle.kmTerakhir.toLocaleString('id-ID')} km
                 </p>
               </div>
-              <div className="rounded-2xl bg-[#F3F7FD] p-3.5 col-span-2">
+              <div className="rounded-2xl bg-[#F3F7FD] p-3.5">
                 <p className="text-[11px] font-semibold text-slate-500">No Rangka</p>
                 <p className="text-xs font-mono font-bold text-[#0B1E45] mt-1 break-all">
                   {selectedVehicle.noRangka || '-'}
+                </p>
+              </div>
+              <div className="rounded-2xl bg-[#F3F7FD] p-3.5">
+                <p className="text-[11px] font-semibold text-slate-500">No Mesin</p>
+                <p className="text-xs font-mono font-bold text-[#0B1E45] mt-1 break-all">
+                  {selectedVehicle.noMesin || '-'}
                 </p>
               </div>
               <div className="rounded-2xl bg-[#F3F7FD] p-3.5">
@@ -654,6 +809,27 @@ export const MasterArmadaView: React.FC<MasterArmadaViewProps> = ({
                 <p className="text-xs font-mono font-bold text-[#0B1E45] mt-1">
                   {selectedVehicle.tanggalInput || '-'}
                 </p>
+              </div>
+              <div className="rounded-2xl bg-[#F3F7FD] p-3.5">
+                <p className="text-[11px] font-semibold text-slate-500">Masa Berlaku STNK</p>
+                <p className="text-xs font-mono font-bold text-[#0B1E45] mt-1">
+                  {selectedVehicle.masaBerlakuStnk ? formatDisplayDate(selectedVehicle.masaBerlakuStnk) : '-'}
+                </p>
+                <div className="mt-0.5">{renderDocExpiryNote(selectedVehicle.masaBerlakuStnk)}</div>
+              </div>
+              <div className="rounded-2xl bg-[#F3F7FD] p-3.5">
+                <p className="text-[11px] font-semibold text-slate-500">Masa Berlaku KIR</p>
+                <p className="text-xs font-mono font-bold text-[#0B1E45] mt-1">
+                  {selectedVehicle.masaBerlakuKir ? formatDisplayDate(selectedVehicle.masaBerlakuKir) : '-'}
+                </p>
+                <div className="mt-0.5">{renderDocExpiryNote(selectedVehicle.masaBerlakuKir)}</div>
+              </div>
+              <div className="rounded-2xl bg-[#F3F7FD] p-3.5">
+                <p className="text-[11px] font-semibold text-slate-500">Masa Berlaku KP</p>
+                <p className="text-xs font-mono font-bold text-[#0B1E45] mt-1">
+                  {selectedVehicle.masaBerlakuKp ? formatDisplayDate(selectedVehicle.masaBerlakuKp) : '-'}
+                </p>
+                <div className="mt-0.5">{renderDocExpiryNote(selectedVehicle.masaBerlakuKp)}</div>
               </div>
             </div>
 
@@ -770,9 +946,16 @@ export const MasterArmadaView: React.FC<MasterArmadaViewProps> = ({
             </div>
 
             {/* Action Buttons */}
-            {(canManage || canDelete) && (
-              <div className="flex flex-wrap items-center gap-2.5 pt-3 border-t border-slate-100">
-                {canManage && (
+            <div className="flex flex-wrap items-center gap-2.5 pt-3 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setQrVehicle(selectedVehicle)}
+                className="inline-flex items-center gap-1.5 min-h-[44px] px-5 py-2 text-xs font-bold text-white bg-[#082357] hover:bg-[#0B1E45] rounded-full transition-colors"
+              >
+                <QrCode className="h-4 w-4" />
+                <span>Stiker QR Unit</span>
+              </button>
+              {canManage && (
                   <>
                     <button
                       type="button"
@@ -799,25 +982,28 @@ export const MasterArmadaView: React.FC<MasterArmadaViewProps> = ({
                     </button>
                   </>
                 )}
-                {canDelete && onDeleteKendaraan && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const target = selectedVehicle;
-                      setSelectedVehicleId(null);
-                      onDeleteKendaraan(target);
-                    }}
-                    className="inline-flex items-center gap-1.5 min-h-[44px] px-4 py-2 text-xs font-bold bg-red-50 hover:bg-red-600 text-red-700 hover:text-white rounded-full transition-colors ml-auto"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                    <span>Hapus</span>
-                  </button>
-                )}
-              </div>
-            )}
+              {canDelete && onDeleteKendaraan && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = selectedVehicle;
+                    setSelectedVehicleId(null);
+                    onDeleteKendaraan(target);
+                  }}
+                  className="inline-flex items-center gap-1.5 min-h-[44px] px-4 py-2 text-xs font-bold bg-red-50 hover:bg-red-600 text-red-700 hover:text-white rounded-full transition-colors ml-auto"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  <span>Hapus</span>
+                </button>
+              )}
+            </div>
           </div>
         </div>,
         document.body
+      )}
+
+      {qrVehicle && (
+        <VehicleQrModal vehicle={qrVehicle} onClose={() => setQrVehicle(null)} />
       )}
     </div>
   );

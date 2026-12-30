@@ -112,6 +112,12 @@ import { KecelakaanView } from './components/KecelakaanView';
 import { LogAktivitasView } from './components/LogAktivitasView';
 import { HakAksesView } from './components/HakAksesView';
 import { BackupSyncView } from './components/BackupSyncView';
+import { SuratJalanModal } from './components/SuratJalanModal';
+import {
+  createSuratJalanFromDriverInspection,
+  createSuratJalanFromVehicleInspection,
+  type SuratJalanData,
+} from './utils/qrAndCards';
 
 const ACTIVE_TAB_STORAGE_KEY = 'kpm_active_tab_v1';
 
@@ -146,6 +152,11 @@ const MODULE_EXPORT_MAP: Partial<
 
 function readInitialTab(): PortalTabId {
   try {
+    const params = new URLSearchParams(window.location.search);
+    const urlTab = params.get('tab') as PortalTabId | null;
+    if (urlTab && ALL_PORTAL_TABS.some((t) => t.id === urlTab)) {
+      return urlTab;
+    }
     const saved = localStorage.getItem(ACTIVE_TAB_STORAGE_KEY) as PortalTabId | null;
     if (saved && ALL_PORTAL_TABS.some((t) => t.id === saved)) {
       return saved;
@@ -154,6 +165,14 @@ function readInitialTab(): PortalTabId {
     // ignore
   }
   return 'dashboard';
+}
+
+function readInitialQueryParam(name: string): string | null {
+  try {
+    return new URLSearchParams(window.location.search).get(name);
+  } catch {
+    return null;
+  }
 }
 
 function getModuleRowCount(data: PortalData, key: SingleExportSheetKey): number {
@@ -204,6 +223,9 @@ export default function App() {
 
   const [confirmRequest, setConfirmRequest] = useState<ConfirmRequest | null>(null);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const [activeSuratJalan, setActiveSuratJalan] = useState<SuratJalanData | null>(null);
+  const [initialQrUnit] = useState<string | null>(() => readInitialQueryParam('unit'));
+  const [initialQrSupir] = useState<string | null>(() => readInitialQueryParam('supir'));
 
   const pushToast = useCallback((type: ToastItem['type'], title: string, message?: string) => {
     const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
@@ -758,6 +780,10 @@ export default function App() {
     tipe: string;
     tahun: string;
     noRangka: string;
+    noMesin?: string;
+    masaBerlakuStnk?: string;
+    masaBerlakuKir?: string;
+    masaBerlakuKp?: string;
     kmTerakhir: number;
     statusKendaraan: 'AKTIF' | 'PERBAIKAN';
   }) => {
@@ -786,6 +812,10 @@ export default function App() {
       tipe: string;
       tahun: string;
       noRangka: string;
+      noMesin?: string;
+      masaBerlakuStnk?: string;
+      masaBerlakuKir?: string;
+      masaBerlakuKp?: string;
       kmTerakhir: number;
       statusKendaraan: 'AKTIF' | 'PERBAIKAN';
     }
@@ -846,6 +876,7 @@ export default function App() {
     mulaiBekerja: string;
     fotoSim: string;
     fotoKtp: string;
+    fotoProfil?: string;
   }) => {
     setConfirmRequest({
       title: `Tambah Supir ${payload.namaSupir}?`,
@@ -874,6 +905,7 @@ export default function App() {
       mulaiBekerja: string;
       fotoSim: string;
       fotoKtp: string;
+      fotoProfil?: string;
     }
   ) => {
     setConfirmRequest({
@@ -937,7 +969,12 @@ export default function App() {
       onConfirm: async () => {
         const next = addLocalInspeksiMobil(effectiveData, userActor, payload);
         await applyUpdate(next);
-        pushToast('success', 'Inspeksi mobil tersimpan', payload.noBody);
+        pushToast('success', 'Inspeksi mobil tersimpan', `${payload.noBody} · Surat Jalan terbit`);
+        const latestRec = next.inspeksiMobil[next.inspeksiMobil.length - 1];
+        if (latestRec) {
+          const veh = next.kendaraan.find((v) => v.noBody.toUpperCase() === latestRec.noBody.toUpperCase());
+          setActiveSuratJalan(createSuratJalanFromVehicleInspection(latestRec, veh));
+        }
       },
     });
   };
@@ -960,7 +997,12 @@ export default function App() {
       onConfirm: async () => {
         const next = addLocalInspeksiPengemudi(effectiveData, userActor, payload);
         await applyUpdate(next);
-        pushToast('success', 'Inspeksi pengemudi tersimpan', `${payload.namaSupir} (${skor}/18)`);
+        pushToast('success', 'Inspeksi pengemudi tersimpan', `${payload.namaSupir} (${skor}/18) · Surat Jalan terbit`);
+        const latestRec = next.inspeksiPengemudi[next.inspeksiPengemudi.length - 1];
+        if (latestRec) {
+          const drv = next.supir.find((d) => d.idSupir === latestRec.idSupir);
+          setActiveSuratJalan(createSuratJalanFromDriverInspection(latestRec, drv));
+        }
       },
     });
   };
@@ -1447,6 +1489,7 @@ export default function App() {
             <InspeksiMobilView
               data={scopedData}
               defaultOfficer={userActor.name}
+              initialNoBody={initialQrUnit}
               onSubmitInspeksi={handleAddInspeksiMobil}
             />
           )}
@@ -1481,6 +1524,7 @@ export default function App() {
               data={effectiveData}
               canManage={accountProfile.canManageSupir}
               canDelete={accountProfile.canDeleteSupir}
+              initialDriverId={initialQrSupir}
               onAddSupir={handleAddSupir}
               onUpdateSupir={handleUpdateSupir}
               onDeleteSupir={handleDeleteSupir}
@@ -1796,6 +1840,12 @@ export default function App() {
         onClose={() => setProvisionedSummary(null)}
       />
       <ConfirmModal request={confirmRequest} onClose={() => setConfirmRequest(null)} />
+      {activeSuratJalan && (
+        <SuratJalanModal
+          suratJalan={activeSuratJalan}
+          onClose={() => setActiveSuratJalan(null)}
+        />
+      )}
       <ToastContainer toasts={toasts} onDismiss={dismissToast} />
       <OfflineIndicator />
     </div>

@@ -267,8 +267,8 @@ function setupDatabase(includeSeed) {
   var shouldSeed = includeSeed !== false;
   var ss = getDb_();
   var headers = {};
-  headers[SHEETS.MASTER_KENDARAAN] = ['ID_KENDARAAN','NO_POLISI','NO_BODY','MERK','TIPE','TAHUN','NO_RANGKA','KM_TERAKHIR','STATUS_KENDARAAN','TANGGAL_INPUT'];
-  headers[SHEETS.MASTER_SUPIR] = ['ID_SUPIR','NAMA_SUPIR','NO_HP','NO_SIM','JENIS_SIM','MASA_BERLAKU_SIM','ALAMAT','STATUS_SUPIR','TANGGAL_INPUT','TGL_LAHIR','MULAI_BEKERJA','FOTO_SIM','FOTO_KTP'];
+  headers[SHEETS.MASTER_KENDARAAN] = ['ID_KENDARAAN','NO_POLISI','NO_BODY','MERK','TIPE','TAHUN','NO_RANGKA','KM_TERAKHIR','STATUS_KENDARAAN','TANGGAL_INPUT','NO_MESIN','MASA_BERLAKU_STNK','MASA_BERLAKU_KIR','MASA_BERLAKU_KP'];
+  headers[SHEETS.MASTER_SUPIR] = ['ID_SUPIR','NAMA_SUPIR','NO_HP','NO_SIM','JENIS_SIM','MASA_BERLAKU_SIM','ALAMAT','STATUS_SUPIR','TANGGAL_INPUT','TGL_LAHIR','MULAI_BEKERJA','FOTO_SIM','FOTO_KTP','FOTO_PROFIL'];
   headers[SHEETS.DATA_PERBAIKAN] = ['ID_PERBAIKAN','TANGGAL_MASUK','NO_BODY','KM_KENDARAAN','JENIS_PERBAIKAN','KELUHAN','KERUSAKAN','TINDAKAN','NAMA_BENGKEL','BIAYA_SPAREPART','BIAYA_JASA','TOTAL_BIAYA','TANGGAL_SELESAI','STATUS','LINK_DOKUMENTASI','KETERANGAN'];
   headers[SHEETS.DATA_KECELAKAAN] = ['ID_KECELAKAAN','TANGGAL_KEJADIAN','NO_BODY','NAMA_SUPIR','LOKASI_KEJADIAN','KRONOLOGI_KEJADIAN','JENIS_KECELAKAAN','KERUSAKAN_KENDARAAN','KERUSAKAN_PIHAK_KETIGA','ESTIMASI_BIAYA','STATUS_INVESTIGASI','LINK_DOKUMENTASI','KETERANGAN'];
   headers[SHEETS.INVESTIGASI] = ['ID_INVESTIGASI','ID_KECELAKAAN','TANGGAL_INVESTIGASI','PETUGAS_INVESTIGASI','FAKTA_KEJADIAN','BUKTI_PENDUKUNG','KETERANGAN_SUPIR','KETERANGAN_SAKSI','HASIL_INVESTIGASI','FAKTOR_PENYEBAB','REKOMENDASI','LINK_DOKUMEN'];
@@ -486,10 +486,11 @@ function addKendaraan(form) {
   var sh = ss.getSheetByName(SHEETS.MASTER_KENDARAAN);
   var r = findNextEmptyRow_(sh, 1);
   var id = nextId_(sh, 'KND', 3);
-  sh.getRange(r, 1, 1, 10).setValues([[
+  sh.getRange(r, 1, 1, 14).setValues([[
     id, String(form.noPolisi || '').toUpperCase(), String(form.noBody || '').toUpperCase(),
     form.merk, form.tipe, form.tahun, form.noRangka, Number(form.kmTerakhir || 0),
-    form.statusKendaraan || 'AKTIF', fmtDate_()
+    form.statusKendaraan || 'AKTIF', fmtDate_(),
+    form.noMesin || '', form.masaBerlakuStnk || '', form.masaBerlakuKir || '', form.masaBerlakuKp || ''
   ]]);
   logActivity_('TAMBAH ARMADA', 'MASTER_KENDARAAN', id, form.noBody);
   return { ok: true, id: id };
@@ -504,7 +505,7 @@ function updateKendaraan(form) {
       var r = i + 1;
       var oldBody = String(vals[i][2] || '');
       var newBody = String(form.noBody || oldBody).toUpperCase();
-      sh.getRange(r, 2, 1, 8).setValues([[
+      sh.getRange(r, 2, 1, 13).setValues([[
         String(form.noPolisi || vals[i][1]).toUpperCase(),
         newBody,
         form.merk != null ? form.merk : vals[i][3],
@@ -512,7 +513,12 @@ function updateKendaraan(form) {
         form.tahun != null ? form.tahun : vals[i][5],
         form.noRangka != null ? form.noRangka : vals[i][6],
         Number(form.kmTerakhir != null ? form.kmTerakhir : vals[i][7] || 0),
-        form.statusKendaraan || vals[i][8] || 'AKTIF'
+        form.statusKendaraan || vals[i][8] || 'AKTIF',
+        vals[i][9] || fmtDate_(),
+        form.noMesin != null ? form.noMesin : (vals[i][10] || ''),
+        form.masaBerlakuStnk != null ? form.masaBerlakuStnk : (vals[i][11] || ''),
+        form.masaBerlakuKir != null ? form.masaBerlakuKir : (vals[i][12] || ''),
+        form.masaBerlakuKp != null ? form.masaBerlakuKp : (vals[i][13] || '')
       ]]);
       if (oldBody && newBody && oldBody.toUpperCase() !== newBody) {
         var shPrb = ss.getSheetByName(SHEETS.DATA_PERBAIKAN);
@@ -562,9 +568,9 @@ function updateVehicleStatus(idKendaraan, newStatus) {
 }
 
 function ensureSupirHeaders_(sh) {
-  var extra = ['TGL_LAHIR','MULAI_BEKERJA','FOTO_SIM','FOTO_KTP'];
-  if (sh.getLastColumn() < 13) {
-    sh.getRange(1, 10, 1, 4).setValues([extra]);
+  var extra = ['TGL_LAHIR','MULAI_BEKERJA','FOTO_SIM','FOTO_KTP','FOTO_PROFIL'];
+  if (sh.getLastColumn() < 14) {
+    sh.getRange(1, 10, 1, 5).setValues([extra]);
   }
 }
 
@@ -574,10 +580,10 @@ function addSupir(form) {
   ensureSupirHeaders_(sh);
   var r = findNextEmptyRow_(sh, 1);
   var id = nextId_(sh, 'SPR', 3);
-  sh.getRange(r, 1, 1, 13).setValues([[
+  sh.getRange(r, 1, 1, 14).setValues([[
     id, form.namaSupir, form.noHp, form.noSim, form.jenisSim,
     form.masaBerlakuSim, form.alamat, form.statusSupir || 'AKTIF', fmtDate_(),
-    form.tanggalLahir || '', form.mulaiBekerja || '', form.fotoSim || '', form.fotoKtp || ''
+    form.tanggalLahir || '', form.mulaiBekerja || '', form.fotoSim || '', form.fotoKtp || '', form.fotoProfil || ''
   ]]);
   logActivity_('TAMBAH SUPIR', 'MASTER_SUPIR', id, form.namaSupir);
   return { ok: true, id: id };
@@ -600,11 +606,12 @@ function updateSupir(form) {
         form.alamat != null ? form.alamat : vals[i][6],
         form.statusSupir || vals[i][7] || 'AKTIF'
       ]]);
-      sh.getRange(r, 10, 1, 4).setValues([[
+      sh.getRange(r, 10, 1, 5).setValues([[
         form.tanggalLahir != null ? form.tanggalLahir : (vals[i][9] || ''),
         form.mulaiBekerja != null ? form.mulaiBekerja : (vals[i][10] || ''),
         form.fotoSim != null ? form.fotoSim : (vals[i][11] || ''),
-        form.fotoKtp != null ? form.fotoKtp : (vals[i][12] || '')
+        form.fotoKtp != null ? form.fotoKtp : (vals[i][12] || ''),
+        form.fotoProfil != null ? form.fotoProfil : (vals[i][13] || '')
       ]]);
       logActivity_('EDIT SUPIR', 'MASTER_SUPIR', form.idSupir, form.namaSupir || vals[i][1]);
       return { ok: true };
@@ -1071,6 +1078,10 @@ export function generateIndexHtml(): string {
             '<input name="tipe" value="HiAce Commuter" placeholder="Tipe" required class="border rounded-lg px-3 py-2" />' +
             '<input name="tahun" value="2024" placeholder="Tahun" class="border rounded-lg px-3 py-2" />' +
             '<input name="noRangka" placeholder="No Rangka" class="border rounded-lg px-3 py-2" />' +
+            '<input name="noMesin" placeholder="No Mesin" class="border rounded-lg px-3 py-2" />' +
+            '<input name="masaBerlakuStnk" placeholder="Masa Berlaku STNK (DD/MM/YYYY)" class="border rounded-lg px-3 py-2" />' +
+            '<input name="masaBerlakuKir" placeholder="Masa Berlaku KIR (DD/MM/YYYY)" class="border rounded-lg px-3 py-2" />' +
+            '<input name="masaBerlakuKp" placeholder="Masa Berlaku KP (DD/MM/YYYY)" class="border rounded-lg px-3 py-2" />' +
             '<input name="kmTerakhir" type="number" value="0" placeholder="KM Terakhir" class="border rounded-lg px-3 py-2" />' +
             '<button type="submit" class="bg-[#00338D] text-white font-semibold rounded-lg px-4 py-2">Tambah Armada</button>' +
           '</form>' +

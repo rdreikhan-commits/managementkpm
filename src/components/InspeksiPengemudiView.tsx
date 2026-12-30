@@ -1,9 +1,11 @@
 import React, { useState } from 'react';
-import { UserCheck } from 'lucide-react';
+import { FileCheck2, UserCheck } from 'lucide-react';
 import { INSPEKSI_PENGEMUDI_PARAMS } from '../constants/schema';
-import type { PortalData } from '../types/portal';
+import type { DriverInspectionRecord, PortalData } from '../types/portal';
 import { formatJakartaDate } from '../services/sheetsApi';
+import { createSuratJalanFromDriverInspection } from '../utils/qrAndCards';
 import { StatusText } from './StatusText';
+import { SuratJalanModal } from './SuratJalanModal';
 
 interface InspeksiPengemudiViewProps {
   data: PortalData;
@@ -31,6 +33,7 @@ export const InspeksiPengemudiView: React.FC<InspeksiPengemudiViewProps> = ({
   const [parameter, setParameter] = useState<('YA' | 'TIDAK')[]>(Array(18).fill('YA'));
   const [petugas, setPetugas] = useState(defaultOfficer);
   const [keterangan, setKeterangan] = useState('');
+  const [selectedSjRec, setSelectedSjRec] = useState<DriverInspectionRecord | null>(null);
 
   const selectedDriver = data.supir.find((d) => d.idSupir === idSupir);
   const skor = parameter.filter((p) => p === 'YA').length;
@@ -227,8 +230,16 @@ export const InspeksiPengemudiView: React.FC<InspeksiPengemudiViewProps> = ({
                     </p>
                   </div>
                 </div>
-                <div className="shrink-0">
+                <div className="shrink-0 flex flex-col items-end gap-1.5">
                   <StatusText status={rec.statusKelaikan} />
+                  <button
+                    type="button"
+                    onClick={() => setSelectedSjRec(rec)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#082357] hover:bg-[#0B5ED7] text-white text-[10px] font-bold transition-colors"
+                  >
+                    <FileCheck2 className="h-3 w-3" />
+                    <span>Surat Jalan</span>
+                  </button>
                 </div>
               </div>
             ))
@@ -246,12 +257,13 @@ export const InspeksiPengemudiView: React.FC<InspeksiPengemudiViewProps> = ({
                 <th className="px-4 py-3.5 whitespace-nowrap">Status Kelaikan</th>
                 <th className="px-4 py-3.5 whitespace-nowrap">Petugas</th>
                 <th className="px-4 py-3.5 whitespace-nowrap">Keterangan</th>
+                <th className="px-4 py-3.5 whitespace-nowrap text-right">Surat Jalan</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-xs">
               {data.inspeksiPengemudi.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="px-6 py-10 text-center text-slate-500">
+                  <td colSpan={8} className="px-6 py-10 text-center text-slate-500">
                     Belum ada riwayat inspeksi pengemudi.
                   </td>
                 </tr>
@@ -278,6 +290,16 @@ export const InspeksiPengemudiView: React.FC<InspeksiPengemudiViewProps> = ({
                     <td className="px-4 py-3.5 text-slate-600 max-w-xs truncate">
                       {rec.keterangan || '-'}
                     </td>
+                    <td className="px-4 py-3.5 text-right whitespace-nowrap">
+                      <button
+                        type="button"
+                        onClick={() => setSelectedSjRec(rec)}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-[#082357] hover:bg-[#0B5ED7] text-white text-[11px] font-bold transition-colors"
+                      >
+                        <FileCheck2 className="h-3.5 w-3.5" />
+                        <span>Surat Jalan</span>
+                      </button>
+                    </td>
                   </tr>
                 ))
               )}
@@ -285,6 +307,16 @@ export const InspeksiPengemudiView: React.FC<InspeksiPengemudiViewProps> = ({
           </table>
         </div>
       </div>
+
+      {selectedSjRec && (
+        <SuratJalanModal
+          suratJalan={createSuratJalanFromDriverInspection(
+            selectedSjRec,
+            data.supir.find((d) => d.idSupir === selectedSjRec.idSupir)
+          )}
+          onClose={() => setSelectedSjRec(null)}
+        />
+      )}
     </div>
   );
 };

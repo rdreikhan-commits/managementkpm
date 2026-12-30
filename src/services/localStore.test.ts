@@ -263,7 +263,7 @@ test('backup restore and evidence URL/MIME validation', () => {
     actor,
     {
       MASTER_KENDARAAN: [
-        ['KND-001', 'B 1234 KPM', 'KPM201', 'Toyota', 'HiAce', '2024', 'RANGKA1', 1000, 'AKTIF', '27/12/2026'],
+        ['KND-001', 'B 1234 KPM', 'KPM201', 'Toyota', 'HiAce', '2024', 'RANGKA1', 1000, 'AKTIF', '27/12/2026', 'MSN001', '10/05/2027', '15/06/2027', '20/07/2027'],
       ],
     },
     store
@@ -271,6 +271,10 @@ test('backup restore and evidence URL/MIME validation', () => {
   assert.equal(res.restoredTabs, 1);
   assert.equal(res.data.kendaraan.length, 1);
   assert.equal(res.data.kendaraan[0].noBody, 'KPM201');
+  assert.equal(res.data.kendaraan[0].noMesin, 'MSN001');
+  assert.equal(res.data.kendaraan[0].masaBerlakuStnk, '10/05/2027');
+  assert.equal(res.data.kendaraan[0].masaBerlakuKir, '15/06/2027');
+  assert.equal(res.data.kendaraan[0].masaBerlakuKp, '20/07/2027');
 
   assert.equal(isAllowedEvidenceMime('image/png'), true);
   assert.equal(isAllowedEvidenceMime('image/svg+xml'), false);
@@ -293,6 +297,10 @@ test('edit and delete armada & supir (with birth date, hire date, SIM/KTP)', () 
       tipe: 'HiAce',
       tahun: '2025',
       noRangka: 'R901',
+      noMesin: 'M901',
+      masaBerlakuStnk: '01/08/2027',
+      masaBerlakuKir: '02/08/2027',
+      masaBerlakuKp: '03/08/2027',
       kmTerakhir: 1000,
       statusKendaraan: 'AKTIF',
     },
@@ -330,12 +338,21 @@ test('edit and delete armada & supir (with birth date, hire date, SIM/KTP)', () 
       tipe: 'HiAce Premio',
       tahun: '2025',
       noRangka: 'R902',
+      noMesin: 'M902',
+      masaBerlakuStnk: '11/09/2027',
+      masaBerlakuKir: '12/09/2027',
+      masaBerlakuKp: '13/09/2027',
       kmTerakhir: 1500,
       statusKendaraan: 'AKTIF',
     },
     store
   );
-  assert.equal(state.kendaraan.find((v) => v.idKendaraan === addedVeh.idKendaraan)!.noBody, 'KPM902');
+  const editedVeh = state.kendaraan.find((v) => v.idKendaraan === addedVeh.idKendaraan)!;
+  assert.equal(editedVeh.noBody, 'KPM902');
+  assert.equal(editedVeh.noMesin, 'M902');
+  assert.equal(editedVeh.masaBerlakuStnk, '11/09/2027');
+  assert.equal(editedVeh.masaBerlakuKir, '12/09/2027');
+  assert.equal(editedVeh.masaBerlakuKp, '13/09/2027');
   assert.equal(state.perbaikan.find((r) => r.idPerbaikan === repairRes.idPerbaikan)!.noBody, 'KPM902');
 
   const updatedVeh = state.kendaraan.find((v) => v.idKendaraan === addedVeh.idKendaraan)!;
@@ -358,6 +375,7 @@ test('edit and delete armada & supir (with birth date, hire date, SIM/KTP)', () 
       mulaiBekerja: '01/02/2022',
       fotoSim: 'https://drive.google.com/file/d/sim',
       fotoKtp: 'https://drive.google.com/file/d/ktp',
+      fotoProfil: 'data:image/jpeg;base64,profil1',
     },
     store
   );
@@ -366,6 +384,7 @@ test('edit and delete armada & supir (with birth date, hire date, SIM/KTP)', () 
   assert.equal(addedDrv.mulaiBekerja, '01/02/2022');
   assert.equal(addedDrv.fotoSim, 'https://drive.google.com/file/d/sim');
   assert.equal(addedDrv.fotoKtp, 'https://drive.google.com/file/d/ktp');
+  assert.equal(addedDrv.fotoProfil, 'data:image/jpeg;base64,profil1');
 
   state = updateLocalSupir(
     state,
@@ -383,6 +402,7 @@ test('edit and delete armada & supir (with birth date, hire date, SIM/KTP)', () 
       mulaiBekerja: '01/03/2022',
       fotoSim: 'data:image/jpeg;base64,abc',
       fotoKtp: '',
+      fotoProfil: 'data:image/jpeg;base64,profil2',
     },
     store
   );
@@ -390,6 +410,7 @@ test('edit and delete armada & supir (with birth date, hire date, SIM/KTP)', () 
   assert.equal(updatedDrv.namaSupir, 'Test Supir Updated');
   assert.equal(updatedDrv.fotoSim, 'data:image/jpeg;base64,abc');
   assert.equal(updatedDrv.fotoKtp, '');
+  assert.equal(updatedDrv.fotoProfil, 'data:image/jpeg;base64,profil2');
 
   state = deleteLocalSupir(state, actor, updatedDrv, store);
   assert.equal(state.supir.find((d) => d.idSupir === addedDrv.idSupir), undefined);

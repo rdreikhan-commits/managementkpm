@@ -254,6 +254,10 @@ export function mapAppsScriptResponseToPortalData(rawPayload: unknown): PortalDa
     kmTerakhir: parseNumericCell(r[7]),
     statusKendaraan: asCell(r, 8) || 'AKTIF',
     tanggalInput: asCell(r, 9),
+    noMesin: asCell(r, 10),
+    masaBerlakuStnk: asCell(r, 11),
+    masaBerlakuKir: asCell(r, 12),
+    masaBerlakuKp: asCell(r, 13),
   }));
 
   const supir: DriverRecord[] = asRows(raw.supir).map((r, idx) => ({
@@ -271,6 +275,7 @@ export function mapAppsScriptResponseToPortalData(rawPayload: unknown): PortalDa
     mulaiBekerja: asCell(r, 10),
     fotoSim: asCell(r, 11),
     fotoKtp: asCell(r, 12),
+    fotoProfil: asCell(r, 13),
   }));
 
   const perbaikan: RepairRecord[] = asRows(raw.perbaikan).map((r, idx) => {

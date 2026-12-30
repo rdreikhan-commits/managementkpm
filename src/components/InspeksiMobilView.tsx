@@ -1,13 +1,16 @@
 import React, { useState } from 'react';
-import { ClipboardCheck } from 'lucide-react';
+import { ClipboardCheck, FileCheck2 } from 'lucide-react';
 import { INSPEKSI_MOBIL_ASPEK } from '../constants/schema';
-import type { PortalData } from '../types/portal';
+import type { PortalData, VehicleInspectionRecord } from '../types/portal';
 import { formatJakartaDate } from '../services/sheetsApi';
+import { createSuratJalanFromVehicleInspection } from '../utils/qrAndCards';
 import { StatusText } from './StatusText';
+import { SuratJalanModal } from './SuratJalanModal';
 
 interface InspeksiMobilViewProps {
   data: PortalData;
   defaultOfficer: string;
+  initialNoBody?: string | null;
   onSubmitInspeksi: (payload: {
     tanggal: string;
     mingguKe: string;
@@ -25,14 +28,19 @@ const INPUT_CLASS =
 export const InspeksiMobilView: React.FC<InspeksiMobilViewProps> = ({
   data,
   defaultOfficer,
+  initialNoBody = null,
   onSubmitInspeksi,
 }) => {
+  const matchedInit = initialNoBody
+    ? data.kendaraan.find((v) => v.noBody.toUpperCase() === initialNoBody.toUpperCase())
+    : undefined;
   const [tanggal, setTanggal] = useState(formatJakartaDate());
   const [mingguKe, setMingguKe] = useState('Minggu 1');
-  const [noBody, setNoBody] = useState(data.kendaraan[0]?.noBody || '');
+  const [noBody, setNoBody] = useState(matchedInit?.noBody || data.kendaraan[0]?.noBody || '');
   const [kmKendaraan, setKmKendaraan] = useState(
-    String(data.kendaraan[0]?.kmTerakhir || '')
+    String(matchedInit?.kmTerakhir ?? data.kendaraan[0]?.kmTerakhir ?? '')
   );
+  const [selectedSjRec, setSelectedSjRec] = useState<VehicleInspectionRecord | null>(null);
   const [aspek, setAspek] = useState<('BAIK' | 'PERLU PERBAIKAN')[]>(
     Array(9).fill('BAIK')
   );
@@ -277,8 +285,16 @@ export const InspeksiMobilView: React.FC<InspeksiMobilViewProps> = ({
                       )}
                     </div>
                   </div>
-                  <div className="shrink-0">
+                  <div className="shrink-0 flex flex-col items-end gap-1.5">
                     <StatusText status={rec.hasilAkhir} />
+                    <button
+                      type="button"
+                      onClick={() => setSelectedSjRec(rec)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#082357] hover:bg-[#0B5ED7] text-white text-[10px] font-bold transition-colors"
+                    >
+                      <FileCheck2 className="h-3 w-3" />
+                      <span>Surat Jalan</span>
+                    </button>
                   </div>
                 </div>
               );
@@ -298,12 +314,13 @@ export const InspeksiMobilView: React.FC<InspeksiMobilViewProps> = ({
                 <th className="px-4 py-3.5 whitespace-nowrap">Hasil Akhir</th>
                 <th className="px-4 py-3.5 whitespace-nowrap">Petugas</th>
                 <th className="px-4 py-3.5 whitespace-nowrap">Keterangan</th>
+                <th className="px-4 py-3.5 whitespace-nowrap text-right">Surat Jalan</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-xs">
               {data.inspeksiMobil.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="px-6 py-10 text-center text-slate-500">
+                  <td colSpan={9} className="px-6 py-10 text-center text-slate-500">
                     Belum ada riwayat inspeksi mobil.
                   </td>
                 </tr>
@@ -336,6 +353,16 @@ export const InspeksiMobilView: React.FC<InspeksiMobilViewProps> = ({
                       <td className="px-4 py-3.5 text-slate-600 max-w-xs truncate">
                         {rec.keterangan || '-'}
                       </td>
+                      <td className="px-4 py-3.5 text-right whitespace-nowrap">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedSjRec(rec)}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-[#082357] hover:bg-[#0B5ED7] text-white text-[11px] font-bold transition-colors"
+                        >
+                          <FileCheck2 className="h-3.5 w-3.5" />
+                          <span>Surat Jalan</span>
+                        </button>
+                      </td>
                     </tr>
                   );
                 })
@@ -344,6 +371,16 @@ export const InspeksiMobilView: React.FC<InspeksiMobilViewProps> = ({
           </table>
         </div>
       </div>
+
+      {selectedSjRec && (
+        <SuratJalanModal
+          suratJalan={createSuratJalanFromVehicleInspection(
+            selectedSjRec,
+            data.kendaraan.find((v) => v.noBody.toUpperCase() === selectedSjRec.noBody.toUpperCase())
+          )}
+          onClose={() => setSelectedSjRec(null)}
+        />
+      )}
     </div>
   );
 };

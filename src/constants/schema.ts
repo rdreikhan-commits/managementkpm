@@ -116,6 +116,10 @@ export const SHEET_HEADERS: Record<string, string[]> = {
     'KM_TERAKHIR',
     'STATUS_KENDARAAN',
     'TANGGAL_INPUT',
+    'NO_MESIN',
+    'MASA_BERLAKU_STNK',
+    'MASA_BERLAKU_KIR',
+    'MASA_BERLAKU_KP',
   ],
   [SHEET_NAMES.MASTER_SUPIR]: [
     'ID_SUPIR',
@@ -131,6 +135,7 @@ export const SHEET_HEADERS: Record<string, string[]> = {
     'MULAI_BEKERJA',
     'FOTO_SIM',
     'FOTO_KTP',
+    'FOTO_PROFIL',
   ],
   [SHEET_NAMES.DATA_PERBAIKAN]: [
     'ID_PERBAIKAN',
@@ -440,6 +445,10 @@ export function buildInitialVehicleRows(todayStr: string): (string | number)[][]
       48500 + i * 2150,
       isPerbaikan ? 'PERBAIKAN' : 'AKTIF',
       todayStr,
+      '',
+      '',
+      '',
+      '',
     ];
   });
 }
@@ -466,6 +475,7 @@ export function buildInitialDriverRows(todayStr: string): (string | number)[][] 
     todayStr,
     `${String(5 + (i % 22)).padStart(2, '0')}/${String(1 + (i % 12)).padStart(2, '0')}/${1982 + (i % 15)}`,
     `${String(1 + (i % 25)).padStart(2, '0')}/${String(1 + (i % 12)).padStart(2, '0')}/${2020 + (i % 5)}`,
+    '',
     '',
     '',
   ]);

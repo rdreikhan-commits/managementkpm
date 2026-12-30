@@ -98,6 +98,10 @@ export const BackupSyncView: React.FC<BackupSyncViewProps> = ({
       v.kmTerakhir,
       v.statusKendaraan,
       v.tanggalInput,
+      v.noMesin || '',
+      v.masaBerlakuStnk || '',
+      v.masaBerlakuKir || '',
+      v.masaBerlakuKp || '',
     ]),
     [SHEET_NAMES.MASTER_SUPIR]: data.supir.map((d) => [
       d.idSupir,
@@ -113,6 +117,7 @@ export const BackupSyncView: React.FC<BackupSyncViewProps> = ({
       d.mulaiBekerja || '',
       d.fotoSim || '',
       d.fotoKtp || '',
+      d.fotoProfil || '',
     ]),
     [SHEET_NAMES.DATA_PERBAIKAN]: data.perbaikan.map((r) => [
       r.idPerbaikan,

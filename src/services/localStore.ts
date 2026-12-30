@@ -108,6 +108,10 @@ export function buildSeededPortalData(actor?: { email: string; name: string }): 
     kmTerakhir: Number(row[7]),
     statusKendaraan: String(row[8]),
     tanggalInput: String(row[9]),
+    noMesin: String(row[10] || ''),
+    masaBerlakuStnk: String(row[11] || ''),
+    masaBerlakuKir: String(row[12] || ''),
+    masaBerlakuKp: String(row[13] || ''),
   }));
 
   const supir: DriverRecord[] = buildInitialDriverRows(todayStr).map((row, idx) => ({
@@ -125,6 +129,7 @@ export function buildSeededPortalData(actor?: { email: string; name: string }): 
     mulaiBekerja: String(row[10] || ''),
     fotoSim: String(row[11] || ''),
     fotoKtp: String(row[12] || ''),
+    fotoProfil: String(row[13] || ''),
   }));
 
   const perbaikan: RepairRecord[] = [
@@ -490,6 +495,10 @@ export function addLocalKendaraan(
     noRangka: string;
     kmTerakhir: number;
     statusKendaraan: 'AKTIF' | 'PERBAIKAN';
+    noMesin?: string;
+    masaBerlakuStnk?: string;
+    masaBerlakuKir?: string;
+    masaBerlakuKp?: string;
   },
   storage: KeyValueStorage = getStorage()
 ): PortalData {
@@ -510,6 +519,10 @@ export function addLocalKendaraan(
     kmTerakhir: payload.kmTerakhir,
     statusKendaraan: payload.statusKendaraan,
     tanggalInput: formatJakartaDate(),
+    noMesin: (payload.noMesin || '').trim(),
+    masaBerlakuStnk: (payload.masaBerlakuStnk || '').trim(),
+    masaBerlakuKir: (payload.masaBerlakuKir || '').trim(),
+    masaBerlakuKp: (payload.masaBerlakuKp || '').trim(),
   };
   const next: PortalData = {
     ...data,
@@ -566,6 +579,10 @@ export function updateLocalKendaraan(
     noRangka: string;
     kmTerakhir: number;
     statusKendaraan: 'AKTIF' | 'PERBAIKAN';
+    noMesin?: string;
+    masaBerlakuStnk?: string;
+    masaBerlakuKir?: string;
+    masaBerlakuKp?: string;
   },
   storage: KeyValueStorage = getStorage()
 ): PortalData {
@@ -584,6 +601,10 @@ export function updateLocalKendaraan(
       noRangka: payload.noRangka.trim(),
       kmTerakhir: payload.kmTerakhir,
       statusKendaraan: payload.statusKendaraan,
+      noMesin: (payload.noMesin ?? v.noMesin ?? '').trim(),
+      masaBerlakuStnk: (payload.masaBerlakuStnk ?? v.masaBerlakuStnk ?? '').trim(),
+      masaBerlakuKir: (payload.masaBerlakuKir ?? v.masaBerlakuKir ?? '').trim(),
+      masaBerlakuKp: (payload.masaBerlakuKp ?? v.masaBerlakuKp ?? '').trim(),
     };
   });
   // Keep linked repair/inspection body numbers aligned if renamed
@@ -648,6 +669,7 @@ export function addLocalSupir(
     mulaiBekerja?: string;
     fotoSim?: string;
     fotoKtp?: string;
+    fotoProfil?: string;
   },
   storage: KeyValueStorage = getStorage()
 ): PortalData {
@@ -671,6 +693,7 @@ export function addLocalSupir(
     mulaiBekerja: payload.mulaiBekerja || '',
     fotoSim: payload.fotoSim || '',
     fotoKtp: payload.fotoKtp || '',
+    fotoProfil: payload.fotoProfil || '',
   };
   const next: PortalData = {
     ...data,
@@ -704,6 +727,7 @@ export function updateLocalSupir(
     mulaiBekerja?: string;
     fotoSim?: string;
     fotoKtp?: string;
+    fotoProfil?: string;
   },
   storage: KeyValueStorage = getStorage()
 ): PortalData {
@@ -722,6 +746,7 @@ export function updateLocalSupir(
       mulaiBekerja: payload.mulaiBekerja ?? s.mulaiBekerja ?? '',
       fotoSim: payload.fotoSim !== undefined ? payload.fotoSim : s.fotoSim ?? '',
       fotoKtp: payload.fotoKtp !== undefined ? payload.fotoKtp : s.fotoKtp ?? '',
+      fotoProfil: payload.fotoProfil !== undefined ? payload.fotoProfil : s.fotoProfil ?? '',
     };
   });
   const next: PortalData = {
@@ -1210,6 +1235,10 @@ export function restoreLocalBackup(
       kmTerakhir: parseNumericCell(row[7]),
       statusKendaraan: String(row[8] || 'AKTIF').toUpperCase(),
       tanggalInput: String(row[9] || ''),
+      noMesin: String(row[10] || ''),
+      masaBerlakuStnk: String(row[11] || ''),
+      masaBerlakuKir: String(row[12] || ''),
+      masaBerlakuKp: String(row[13] || ''),
     }));
     restoredTabs++;
   }
@@ -1230,6 +1259,7 @@ export function restoreLocalBackup(
       mulaiBekerja: String(row[10] || ''),
       fotoSim: String(row[11] || ''),
       fotoKtp: String(row[12] || ''),
+      fotoProfil: String(row[13] || ''),
     }));
     restoredTabs++;
   }

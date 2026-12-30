@@ -404,6 +404,10 @@ export async function fetchPortalData(
     kmTerakhir: parseNumericCell(row[7]),
     statusKendaraan: String(row[8] || 'AKTIF').trim().toUpperCase(),
     tanggalInput: String(row[9] || ''),
+    noMesin: String(row[10] || ''),
+    masaBerlakuStnk: String(row[11] || ''),
+    masaBerlakuKir: String(row[12] || ''),
+    masaBerlakuKp: String(row[13] || ''),
   }));
 
   const supir: DriverRecord[] = getRows(SHEET_NAMES.MASTER_SUPIR).map(({ row, rowIndex }) => ({
@@ -417,6 +421,11 @@ export async function fetchPortalData(
     alamat: String(row[6] || ''),
     statusSupir: String(row[7] || 'AKTIF').trim().toUpperCase(),
     tanggalInput: String(row[8] || ''),
+    tanggalLahir: String(row[9] || ''),
+    mulaiBekerja: String(row[10] || ''),
+    fotoSim: String(row[11] || ''),
+    fotoKtp: String(row[12] || ''),
+    fotoProfil: String(row[13] || ''),
   }));
 
   const perbaikan: RepairRecord[] = getRows(SHEET_NAMES.DATA_PERBAIKAN).map(({ row, rowIndex }) => {
@@ -883,6 +892,10 @@ export async function addKendaraanSheet(
     noRangka: string;
     kmTerakhir: number;
     statusKendaraan: 'AKTIF' | 'PERBAIKAN';
+    noMesin?: string;
+    masaBerlakuStnk?: string;
+    masaBerlakuKir?: string;
+    masaBerlakuKp?: string;
   }
 ): Promise<string> {
   const { nextRow, existingIds, actualTitle } = await getNextRowForSheet(
@@ -903,6 +916,10 @@ export async function addKendaraanSheet(
     payload.kmTerakhir,
     payload.statusKendaraan,
     formatJakartaDate(),
+    (payload.noMesin || '').trim(),
+    (payload.masaBerlakuStnk || '').trim(),
+    (payload.masaBerlakuKir || '').trim(),
+    (payload.masaBerlakuKp || '').trim(),
   ]);
 
   await appendUserLog(

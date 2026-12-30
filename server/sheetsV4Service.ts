@@ -570,6 +570,10 @@ export async function fetchPortalDataV4(spreadsheetId: string): Promise<PortalDa
         kmTerakhir: parseNumericCell(row[7]),
         statusKendaraan: String(row[8] || 'AKTIF').trim().toUpperCase(),
         tanggalInput: String(row[9] || '').trim(),
+        noMesin: String(row[10] || '').trim(),
+        masaBerlakuStnk: String(row[11] || '').trim(),
+        masaBerlakuKir: String(row[12] || '').trim(),
+        masaBerlakuKp: String(row[13] || '').trim(),
       })
     );
 
@@ -588,6 +592,7 @@ export async function fetchPortalDataV4(spreadsheetId: string): Promise<PortalDa
       mulaiBekerja: String(row[10] || '').trim(),
       fotoSim: String(row[11] || '').trim(),
       fotoKtp: String(row[12] || '').trim(),
+      fotoProfil: String(row[13] || '').trim(),
     }));
 
     const perbaikan: RepairRecord[] = getRows(SHEET_NAMES.DATA_PERBAIKAN).map(
@@ -1104,6 +1109,10 @@ export async function executeSheetsV4Action(
                 parseNumericCell(payload.kmTerakhir),
                 statusKendaraan,
                 formatJakartaDate(),
+                String(payload.noMesin || '').trim(),
+                String(payload.masaBerlakuStnk || '').trim(),
+                String(payload.masaBerlakuKir || '').trim(),
+                String(payload.masaBerlakuKp || '').trim(),
               ]),
             ],
           },
@@ -1143,7 +1152,7 @@ export async function executeSheetsV4Action(
 
         await sheets.spreadsheets.values.update({
           spreadsheetId,
-          range: `${escapeSheetTitle(entry.title)}!A${vehicle.rowIndex}:J${vehicle.rowIndex}`,
+          range: `${escapeSheetTitle(entry.title)}!A${vehicle.rowIndex}:N${vehicle.rowIndex}`,
           valueInputOption: 'USER_ENTERED',
           requestBody: {
             values: [
@@ -1158,6 +1167,10 @@ export async function executeSheetsV4Action(
                 parseNumericCell(payload.kmTerakhir ?? vehicle.kmTerakhir),
                 statusKendaraan,
                 vehicle.tanggalInput || formatJakartaDate(),
+                String(payload.noMesin ?? vehicle.noMesin ?? '').trim(),
+                String(payload.masaBerlakuStnk ?? vehicle.masaBerlakuStnk ?? '').trim(),
+                String(payload.masaBerlakuKir ?? vehicle.masaBerlakuKir ?? '').trim(),
+                String(payload.masaBerlakuKp ?? vehicle.masaBerlakuKp ?? '').trim(),
               ]),
             ],
           },
@@ -1265,6 +1278,7 @@ export async function executeSheetsV4Action(
                 payload.mulaiBekerja || '',
                 payload.fotoSim || '',
                 payload.fotoKtp || '',
+                payload.fotoProfil || '',
               ]),
             ],
           },
@@ -1297,7 +1311,7 @@ export async function executeSheetsV4Action(
 
         await sheets.spreadsheets.values.update({
           spreadsheetId,
-          range: `${escapeSheetTitle(entry.title)}!A${driver.rowIndex}:M${driver.rowIndex}`,
+          range: `${escapeSheetTitle(entry.title)}!A${driver.rowIndex}:N${driver.rowIndex}`,
           valueInputOption: 'USER_ENTERED',
           requestBody: {
             values: [
@@ -1315,6 +1329,7 @@ export async function executeSheetsV4Action(
                 payload.mulaiBekerja ?? driver.mulaiBekerja ?? '',
                 payload.fotoSim ?? driver.fotoSim ?? '',
                 payload.fotoKtp ?? driver.fotoKtp ?? '',
+                payload.fotoProfil ?? driver.fotoProfil ?? '',
               ]),
             ],
           },
